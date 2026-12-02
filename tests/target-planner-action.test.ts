@@ -6795,7 +6795,7 @@ describe('Target-Grade Marks Planner Server Action (getTargetGradePlan)', () => 
                         result_type: 'actual',
                         score_obtained: actualAsScore,
                         score_maximum: 130,
-                        exam_series: 'june',
+                        exam_series: 'may_jun',
                         exam_year: 2025,
                         carry_forward: true,
                       },

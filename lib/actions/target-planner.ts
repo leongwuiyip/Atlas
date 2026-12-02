@@ -12,6 +12,7 @@ import {
   evaluateStagedAStar,
   filterAndNormalizeAttempts,
   findLatestComparableSitting,
+  mapSeriesToPaperSession,
   rawMark,
   weightedMark,
   weightingFactor,
@@ -1285,6 +1286,9 @@ export const getTargetGradePlan = cache(
         if (!isCfWeightingValid || !cfMapping) {
           stagedWeightingInvalid = true
         } else {
+          const carriedPaperSession = mapSeriesToPaperSession(
+            cfMapping.carried_exam_series
+          )
           // Server-side lookup of owned verified actual carry-forward AS result
           const stageResultsRes = await supabase
             .from('subject_stage_results')
@@ -1296,7 +1300,7 @@ export const getTargetGradePlan = cache(
             .eq('result_type', 'actual')
             .eq('carry_forward', true)
             .eq('exam_year', cfMapping.carried_exam_year)
-            .eq('exam_series', cfMapping.carried_exam_series)
+            .eq('exam_series', carriedPaperSession)
 
           if (stageResultsRes.error) {
             return {
@@ -1326,7 +1330,7 @@ export const getTargetGradePlan = cache(
               row.result_type === 'actual' &&
               row.carry_forward === true &&
               Number(row.exam_year) === cfMapping.carried_exam_year &&
-              row.exam_series === cfMapping.carried_exam_series
+              row.exam_series === carriedPaperSession
           )
 
           let verifiedAsContribution: VerifiedOfficialWeightedAsContribution | null = null

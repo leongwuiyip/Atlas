@@ -627,7 +627,7 @@ describe('Staged Planner A* through E across all 8 routes and 5 subjects', () =>
           result_type: 'actual',
           score_obtained: 110,
           score_maximum: 125,
-          exam_series: 'november',
+          exam_series: 'oct_nov',
           exam_year: 2025,
           carry_forward: true,
         },
@@ -666,31 +666,31 @@ describe('Staged Planner A* through E across all 8 routes and 5 subjects', () =>
   it.each([
     {
       name: 'another user / enrollment result (user_subject_id mismatch)',
-      row: { user_subject_id: 'other-enrollment', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'june', exam_year: 2025, carry_forward: true },
+      row: { user_subject_id: 'other-enrollment', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: true },
     },
     {
       name: 'wrong exam_year',
-      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'june', exam_year: 2024, carry_forward: true },
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2024, carry_forward: true },
     },
     {
       name: 'wrong exam_series',
-      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'november', exam_year: 2025, carry_forward: true },
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'oct_nov', exam_year: 2025, carry_forward: true },
     },
     {
       name: 'expected result_type',
-      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'expected', score_obtained: 110, score_maximum: 125, exam_series: 'june', exam_year: 2025, carry_forward: true },
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'expected', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: true },
     },
     {
       name: 'forecast result_type',
-      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'forecast', score_obtained: 110, score_maximum: 125, exam_series: 'june', exam_year: 2025, carry_forward: true },
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'forecast', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: true },
     },
     {
       name: 'carry_forward = false',
-      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'june', exam_year: 2025, carry_forward: false },
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: false },
     },
     {
       name: 'mismatched score_maximum (not silently normalized)',
-      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 88, score_maximum: 100, exam_series: 'june', exam_year: 2025, carry_forward: true },
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 88, score_maximum: 100, exam_series: 'may_jun', exam_year: 2025, carry_forward: true },
     },
   ])('rejects $name and keeps provisional Atlas estimate', async ({ row }) => {
     const spec = STAGED_ROUTES[0]
@@ -724,7 +724,7 @@ describe('Staged Planner A* through E across all 8 routes and 5 subjects', () =>
       result_type: 'actual',
       score_obtained: 110,
       score_maximum: 125,
-      exam_series: 'june',
+      exam_series: 'may_jun',
       exam_year: 2025,
       carry_forward: true,
     }
