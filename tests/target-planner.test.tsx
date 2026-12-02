@@ -1923,6 +1923,7 @@ describe('Milestone 5: Target-Grade Marks Planner', () => {
       subjectCode: '9709',
       colorHex: '#3b82f6',
       studyRoute: 'staged',
+      currentStage: 'a2',
       targetGrade: 'A',
       officialCombinedTarget: weightedMark(197),
       combinedMaximumMark: weightedMark(250),
@@ -1978,6 +1979,60 @@ describe('Milestone 5: Target-Grade Marks Planner', () => {
     expect(
       within(container).getByText('Safety margin adjustments are unavailable when paper mark allocation is disabled.')
     ).toBeTruthy()
+  })
+
+  it('labels a staged AS-phase plan as AS targets without requesting a verified carry-forward mark', () => {
+    const stagedAsPhaseSummary: SubjectLevelPlanSummary = {
+      subjectId: 'sub-1',
+      subjectName: 'Mathematics',
+      subjectCode: '9709',
+      colorHex: '#3b82f6',
+      studyRoute: 'staged',
+      currentStage: 'as',
+      targetGrade: 'A*',
+      officialCombinedTarget: weightedMark(102),
+      combinedMaximumMark: weightedMark(125),
+      estimatedCombinedMark: null,
+      marksStillNeeded: null,
+      latestComparableGrade: null,
+      rollingPredictedGrade: null,
+      stagedBreakdown: null,
+      provenance: {
+        publicationId: 'pub-2026',
+        examYear: 2026,
+        examSeries: 'june',
+        officialIndexUrl: 'https://example.com',
+        officialPdfUrl: 'https://example.com/pdf',
+        officialPublishedOn: '2026-06-20',
+        publishedAt: '2026-06-20T00:00:00Z',
+        isFallback: false,
+        intendedYear: 2026,
+        intendedSeries: 'june',
+      },
+      perPaperAllocationEligible: true,
+      safetyMargin: { type: 'none' },
+      adjustedCombinedTarget: weightedMark(102),
+      resolvedOptionCode: '11,41',
+      isOptionResolved: true,
+      estimatedCombinedUnavailableReason:
+        'Log attempts for all required papers to calculate combined mark.',
+    }
+
+    const { container } = render(
+      <TargetGradePlannerSummary
+        summary={stagedAsPhaseSummary}
+        onSelectSafetyMargin={vi.fn()}
+      />
+    )
+
+    expect(within(container).getByText('AS Target (A toward A*)')).toBeTruthy()
+    expect(within(container).getByText('Estimated AS Mark')).toBeTruthy()
+    const notice = within(container).getByRole('note', { name: /staged as phase planning notice/i })
+    expect(notice.textContent).toContain(
+      'minimum paper targets use the official AS qualification threshold'
+    )
+    expect(within(container).queryByText('Awaiting verified AS mark')).toBeNull()
+    expect(within(container).queryByText(/official AS mark required for staged route combined total/i)).toBeNull()
   })
 
   // ─── 42. Partial component-token coverage returns null from findLatestComparableSitting ─

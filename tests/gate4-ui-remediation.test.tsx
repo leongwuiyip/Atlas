@@ -9,6 +9,7 @@ const mockUpdateExamDate = vi.fn()
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: mockRefresh }),
+  usePathname: () => '/subjects',
 }))
 
 vi.mock('@/lib/actions/subjects', () => ({
@@ -34,6 +35,7 @@ import PaperSelectionPanel from '@/components/subjects/paper-selection-panel'
 import ExamDatePicker from '@/components/subjects/exam-date-picker'
 import TargetGradePlannerSummary from '@/components/subjects/target-grade-planner-summary'
 import { LogPaperModal } from '@/components/papers/log-paper-modal'
+import NavLink from '@/components/nav-link'
 import type { SubjectLevelPlanSummary } from '@/lib/planner'
 
 function makeSummary(overrides: Partial<SubjectLevelPlanSummary> = {}): SubjectLevelPlanSummary {
@@ -173,7 +175,7 @@ describe('Milestone 5 Gate 4 UI Remediation Regressions', () => {
       expect((screen.getByLabelText('Exam date') as HTMLInputElement).value).toBe('2026-06-15')
     })
 
-    it('clamps ExamDatePicker popover and header CSS for 320px viewports', () => {
+    it('clamps ExamDatePicker popover and uses compact mobile account and bottom navigation at 320px', () => {
       Object.defineProperty(window, 'innerWidth', { value: 320, configurable: true })
       render(
         <ExamDatePicker
@@ -190,8 +192,37 @@ describe('Milestone 5 Gate 4 UI Remediation Regressions', () => {
       expect(popover.style.boxSizing).toBe('border-box')
 
       const css = fs.readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8')
-      expect(css).toContain('grid-template-columns: minmax(0, auto) minmax(0, 1fr);')
-      expect(css).toContain('flex-wrap: wrap;')
+      const layout = fs.readFileSync(path.join(process.cwd(), 'app/(app)/layout.tsx'), 'utf8')
+      expect(css).toContain('grid-template-areas: "logo account";')
+      expect(css).toContain('.app-mobile-account-menu')
+      expect(css).toContain('.app-mobile-bottom-nav')
+      expect(css).toContain('position: fixed;')
+      expect(css).toContain('padding-bottom: calc(64px + env(safe-area-inset-bottom));')
+      expect(layout).toContain('aria-label="Mobile navigation"')
+      expect(layout).toContain('variant="mobile-bottom"')
+      expect(layout).toContain('aria-label="Open account menu"')
+    })
+  })
+
+  describe('mobile application navigation', () => {
+    it('keeps each primary destination directly reachable and exposes the current page', () => {
+      render(
+        <nav aria-label="Mobile navigation">
+          <NavLink href="/dashboard" variant="mobile-bottom">Dashboard</NavLink>
+          <NavLink href="/subjects" variant="mobile-bottom">Subjects</NavLink>
+          <NavLink href="/stats" variant="mobile-bottom">Stats</NavLink>
+          <NavLink href="/logs" variant="mobile-bottom">Logs</NavLink>
+        </nav>
+      )
+
+      const links = screen.getAllByRole('link')
+      expect(links).toHaveLength(4)
+      expect(screen.getByRole('link', { name: /subjects/i }).getAttribute('aria-current')).toBe('page')
+      expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('aria-current')).toBeNull()
+      for (const link of links) {
+        expect(link.className).toContain('app-mobile-bottom-link')
+        expect(link.style.height).toBe('56px')
+      }
     })
   })
 

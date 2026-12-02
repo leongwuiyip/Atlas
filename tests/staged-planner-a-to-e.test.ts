@@ -39,11 +39,13 @@ interface StagedRouteSpec {
   pubId: string
   routeKey: string
   routeSeedName: string
+  asRouteSeedName: string
   asPaperNums: number[]
   a2PaperNums: number[]
   juneKey: string
   novKey: string
   exactVariants: Record<number, string>
+  exactAsVariants: Record<number, string>
 }
 
 const STAGED_ROUTES: StagedRouteSpec[] = [
@@ -53,11 +55,13 @@ const STAGED_ROUTES: StagedRouteSpec[] = [
     pubId: '00000000-0000-4000-8000-000000000023',
     routeKey: 'mech_stats',
     routeSeedName: 'svr-9709-staged-mech-stats',
+    asRouteSeedName: 'svr-9709-as-p1-m1',
     asPaperNums: [1, 4],
     a2PaperNums: [3, 5],
     juneKey: '35,55,82',
     novKey: '35,55,92',
     exactVariants: { 3: '35', 5: '55' },
+    exactAsVariants: { 1: '11', 4: '41' },
   },
   {
     subjectCode: '9709',
@@ -65,11 +69,13 @@ const STAGED_ROUTES: StagedRouteSpec[] = [
     pubId: '00000000-0000-4000-8000-000000000023',
     routeKey: 'stats_mech',
     routeSeedName: 'svr-9709-staged-stats-mech',
+    asRouteSeedName: 'svr-9709-as-p1-s1',
     asPaperNums: [1, 5],
     a2PaperNums: [3, 4],
     juneKey: '35,45,83',
     novKey: '35,45,93',
     exactVariants: { 3: '35', 4: '45' },
+    exactAsVariants: { 1: '11', 5: '51' },
   },
   {
     subjectCode: '9709',
@@ -77,11 +83,13 @@ const STAGED_ROUTES: StagedRouteSpec[] = [
     pubId: '00000000-0000-4000-8000-000000000023',
     routeKey: 'stats_double',
     routeSeedName: 'svr-9709-staged-stats-double',
+    asRouteSeedName: 'svr-9709-as-p1-s1',
     asPaperNums: [1, 5],
     a2PaperNums: [3, 6],
     juneKey: '35,65,83',
     novKey: '35,65,93',
     exactVariants: { 3: '35', 6: '65' },
+    exactAsVariants: { 1: '11', 5: '51' },
   },
   {
     subjectCode: '9231',
@@ -89,11 +97,13 @@ const STAGED_ROUTES: StagedRouteSpec[] = [
     pubId: '00000000-0000-4000-8000-000000000024',
     routeKey: 'fm_fps',
     routeSeedName: 'svr-9231-staged-fm-fps',
+    asRouteSeedName: 'svr-9231-as-fp1-fm',
     asPaperNums: [1, 3],
     a2PaperNums: [2, 4],
     juneKey: '24,44,62',
     novKey: '24,44,72',
     exactVariants: { 2: '24', 4: '44' },
+    exactAsVariants: { 1: '11', 3: '31' },
   },
   {
     subjectCode: '9231',
@@ -101,11 +111,13 @@ const STAGED_ROUTES: StagedRouteSpec[] = [
     pubId: '00000000-0000-4000-8000-000000000024',
     routeKey: 'fps_fm',
     routeSeedName: 'svr-9231-staged-fps-fm',
+    asRouteSeedName: 'svr-9231-as-fp1-fps',
     asPaperNums: [1, 4],
     a2PaperNums: [2, 3],
     juneKey: '24,34,63',
     novKey: '24,34,73',
     exactVariants: { 2: '24', 3: '34' },
+    exactAsVariants: { 1: '11', 4: '41' },
   },
   {
     subjectCode: '9701',
@@ -113,11 +125,13 @@ const STAGED_ROUTES: StagedRouteSpec[] = [
     pubId: '00000000-0000-4000-8000-000000000021',
     routeKey: 'standard',
     routeSeedName: 'svr-9701-staged',
+    asRouteSeedName: 'svr-9701-as-standard',
     asPaperNums: [1, 2, 3],
     a2PaperNums: [4, 5],
     juneKey: '44,54,62',
     novKey: '44,54,72',
     exactVariants: { 4: '44', 5: '54' },
+    exactAsVariants: { 1: '11', 2: '21', 3: '31' },
   },
   {
     subjectCode: '9702',
@@ -125,11 +139,13 @@ const STAGED_ROUTES: StagedRouteSpec[] = [
     pubId: '00000000-0000-4000-8000-000000000022',
     routeKey: 'standard',
     routeSeedName: 'svr-9702-staged',
+    asRouteSeedName: 'svr-9702-as-standard',
     asPaperNums: [1, 2, 3],
     a2PaperNums: [4, 5],
     juneKey: '44,54,62',
     novKey: '44,54,72',
     exactVariants: { 4: '44', 5: '54' },
+    exactAsVariants: { 1: '11', 2: '21', 3: '31' },
   },
   {
     subjectCode: '9618',
@@ -137,11 +153,13 @@ const STAGED_ROUTES: StagedRouteSpec[] = [
     pubId: '00000000-0000-4000-8000-000000000025',
     routeKey: 'standard',
     routeSeedName: 'svr-9618-staged',
+    asRouteSeedName: 'svr-9618-as-standard',
     asPaperNums: [1, 2],
     a2PaperNums: [3, 4],
     juneKey: '33,43,89',
     novKey: '33,43,98',
     exactVariants: { 3: '33', 4: '43' },
+    exactAsVariants: { 1: '11', 2: '21' },
   },
 ]
 
@@ -255,11 +273,13 @@ function setupMockForStagedRoute(
     cfWeightingOverride?: { maximum_mark?: number | null; weighting_factor?: number | null }
     stageResults?: Array<Record<string, unknown>>
     stageResultsError?: string
+    currentStage?: 'as' | 'a2'
     pastPapers?: Array<{ id: string; subject_id: string; subject_paper_id: string; paper_number: number; year: number; session: string; stage: string; attempted_at: string; created_at: string; score_raw: number; score_max: number }>
   } = {}
 ) {
   const subjectId = uuidv5Oid(`s-${spec.subjectCode}`)
   const routeId = uuidv5Oid(spec.routeSeedName)
+  const asRouteId = uuidv5Oid(spec.asRouteSeedName)
   const enrollmentId = `us-${spec.subjectCode}-${spec.routeKey}`
   const routePapers = [
     ...spec.asPaperNums.map((p) => ({ subject_paper_id: uuidv5Oid(`sp-${spec.subjectCode}-${p}`), stage: 'as' as const, paper_number: p })),
@@ -284,7 +304,7 @@ function setupMockForStagedRoute(
             user_id: 'user-staged-1',
             subject_id: subjectId,
             study_route: 'staged',
-            current_stage: 'a2',
+            current_stage: opts.currentStage ?? 'a2',
             target_grade: targetGrade,
             exam_date: '2026-06-15',
           }],
@@ -296,12 +316,22 @@ function setupMockForStagedRoute(
       }
       if (table === 'subject_valid_routes') {
         return {
-          data: [{
-            id: routeId,
-            subject_id: subjectId,
-            route: 'staged',
-            subject_route_papers: routePapers.map((rp) => ({ subject_paper_id: rp.subject_paper_id, stage: rp.stage })),
-          }],
+          data: [
+            {
+              id: routeId,
+              subject_id: subjectId,
+              route: 'staged',
+              subject_route_papers: routePapers.map((rp) => ({ subject_paper_id: rp.subject_paper_id, stage: rp.stage })),
+            },
+            {
+              id: asRouteId,
+              subject_id: subjectId,
+              route: 'as_only',
+              subject_route_papers: routePapers
+                .filter((rp) => rp.stage === 'as')
+                .map((rp) => ({ subject_paper_id: rp.subject_paper_id, stage: rp.stage })),
+            },
+          ],
           error: null,
         }
       }
@@ -335,6 +365,19 @@ function setupMockForStagedRoute(
       }
       if (table === 'published_grade_threshold_combinations') {
         if (!simulateApproved) return { data: [], error: null }
+        if (filters['atlas_route_id'] === asRouteId) {
+          return {
+            data: seed.combinations
+              .filter(
+                (c) =>
+                  c.publication_id === spec.pubId &&
+                  c.atlas_route_id === asRouteId &&
+                  c.planner_eligibility === 'eligible'
+              )
+              .map((c) => ({ ...c, per_paper_allocation_eligible: true })),
+            error: null,
+          }
+        }
         return {
           data: seed.combinations
             .filter((c) => c.publication_id === spec.pubId && allowedKeys.has(c.canonical_key))
@@ -568,6 +611,43 @@ describe('Staged Planner A* through E across all 8 routes and 5 subjects', () =>
     expect(res.paperPlans.every((p) => p.stage === 'a2')).toBe(true)
     expect(res.paperPlans.every((p) => p.requiredMark !== null)).toBe(true)
   })
+
+  it.each(
+    STAGED_ROUTES.flatMap((spec) =>
+      ALL_GRADES.map((grade) => ({
+        label: `${spec.subjectCode} ${spec.routeKey} Grade ${grade}`,
+        spec,
+        grade,
+      }))
+    )
+  )(
+    'plans the AS papers for staged $label learners before carry-forward',
+    async ({ spec, grade }) => {
+      const { subjectId } = setupMockForStagedRoute(spec, grade, { currentStage: 'as' })
+      const selectedVariants: Record<string, string> = {}
+      for (const paperNumber of spec.asPaperNums) {
+        selectedVariants[uuidv5Oid(`sp-${spec.subjectCode}-${paperNumber}`)] =
+          spec.exactAsVariants[paperNumber]
+      }
+
+      const res = await getTargetGradePlan(subjectId, { selectedVariants })
+
+      expect(res.status).toBe('available')
+      if (res.status !== 'available') return
+
+      expect(res.summary.studyRoute).toBe('staged')
+      expect(res.summary.currentStage).toBe('as')
+      expect(res.summary.officialCombinedTarget).not.toBeNull()
+      expect(res.summary.stagedBreakdown).toBeNull()
+      expect(res.summary.availableCarryForwardOptions).toBeUndefined()
+      expect(res.paperPlans).toHaveLength(spec.asPaperNums.length)
+      expect(res.paperPlans.every((paper) => paper.stage === 'as')).toBe(true)
+      expect(res.paperPlans.every((paper) => paper.requiredMark !== null)).toBe(true)
+      expect(res.paperPlans.map((paper) => paper.targetVariantChoice)).toEqual(
+        expect.arrayContaining(Object.values(spec.exactAsVariants))
+      )
+    }
+  )
 
   it.each(STAGED_ROUTES)(
     'infers exact A2 variants from the resolved $subjectCode $routeKey Cambridge option',

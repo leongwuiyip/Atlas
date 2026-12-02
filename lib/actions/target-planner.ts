@@ -138,8 +138,7 @@ export const getTargetGradePlan = cache(
         supabase
           .from('subject_valid_routes')
           .select('*, subject_route_papers(*)')
-          .eq('subject_id', subjectId)
-          .eq('route', enrollment.study_route),
+          .eq('subject_id', subjectId),
         supabase
           .from('subject_papers')
           .select('*')
@@ -178,6 +177,8 @@ export const getTargetGradePlan = cache(
       let matchingRoute: RouteWithPapers | null = null
 
       for (const route of validRoutes) {
+        if (route.route !== enrollment.study_route) continue
+
         const routePapers = (
           route as unknown as {
             subject_route_papers: Array<{
@@ -210,6 +211,72 @@ export const getTargetGradePlan = cache(
           subjectCode: subject.code,
         }
       }
+
+      const routePapers = (
+        matchingRoute as unknown as {
+          subject_route_papers: Array<{
+            subject_paper_id: string
+            stage: PaperStage
+          }>
+        }
+      ).subject_route_papers
+
+      const isStagedRoute = enrollment.study_route === 'staged'
+      const isStagedAsPlanning = isStagedRoute && enrollment.current_stage === 'as'
+      const isStagedA2Planning = isStagedRoute && !isStagedAsPlanning
+
+      // A staged learner who is still completing AS needs an AS paper plan, not
+      // an A2 carry-forward plan. Match the AS subset of the staged route to the
+      // corresponding official AS-only route and use its published threshold.
+      let thresholdRoute: RouteWithPapers = matchingRoute
+      if (isStagedAsPlanning) {
+        const stagedAsPapers = routePapers.filter((rp) => rp.stage === 'as')
+        const matchingAsRoute = validRoutes.find((route) => {
+          if (route.route !== 'as_only') return false
+          const asRoutePapers = (
+            route as unknown as {
+              subject_route_papers: Array<{
+                subject_paper_id: string
+                stage: PaperStage
+              }>
+            }
+          ).subject_route_papers
+          return (
+            asRoutePapers.length === stagedAsPapers.length &&
+            asRoutePapers.every((rp) =>
+              stagedAsPapers.some(
+                (stagedPaper) =>
+                  stagedPaper.subject_paper_id === rp.subject_paper_id &&
+                  stagedPaper.stage === rp.stage
+              )
+            )
+          )
+        })
+
+        if (!matchingAsRoute) {
+          return {
+            status: 'no-approved-combination',
+            message: 'No approved AS qualification combination mapped for the AS papers in this staged route.',
+            route: enrollment.study_route,
+            subjectCode: subject.code,
+          }
+        }
+        thresholdRoute = matchingAsRoute
+      }
+
+      const thresholdRoutePapers = (
+        thresholdRoute as unknown as {
+          subject_route_papers: Array<{
+            subject_paper_id: string
+            stage: PaperStage
+          }>
+        }
+      ).subject_route_papers
+      const requiredPlanningPapers = isStagedA2Planning
+        ? routePapers.filter((rp) => rp.stage === 'a2')
+        : thresholdRoutePapers
+      const isAsQualificationPlanning =
+        enrollment.study_route === 'as_only' || isStagedAsPlanning
 
       // ─── 4. Publications & Compatibility-Aware Fallback (Fix 2) ───────────
       const publicationsRes = await supabase
@@ -283,8 +350,8 @@ export const getTargetGradePlan = cache(
 
       // Target grade key for combinations: AS Level combinations use lowercase 'a'-'e', A-Level uses 'A*'-'E'
       const targetGradeKey =
-        enrollment.study_route === 'as_only'
-          ? enrollment.target_grade.toLowerCase()
+        isAsQualificationPlanning
+          ? componentFloorGrade.toLowerCase()
           : enrollment.target_grade
 
       // Query combinations, marks, tokens, component variants, and benchmarks for candidate publications
@@ -293,7 +360,7 @@ export const getTargetGradePlan = cache(
           .from('published_grade_threshold_combinations')
           .select('*')
           .in('publication_id', candidatePubIds)
-          .eq('atlas_route_id', matchingRoute.id)
+          .eq('atlas_route_id', thresholdRoute.id)
           .eq('planner_eligibility', 'eligible'),
         supabase
           .from('grade_threshold_component_variants')
@@ -328,10 +395,11 @@ export const getTargetGradePlan = cache(
         }
       }
 
-      // Derive qualification level required by the route:
-      // as_only requires 'as'; full_level and staged require 'a_level'.
+      // Derive the qualification level required by this planning phase. A
+      // staged learner still in AS uses the matching AS qualification route;
+      // staged A2 and full-level learners use A-Level combinations.
       const expectedQualificationLevel: QualificationLevel =
-        enrollment.study_route === 'as_only' ? 'as' : 'a_level'
+        isAsQualificationPlanning ? 'as' : 'a_level'
 
       // Only combinations matching the exact route qualification level are eligible
       const allEligibleCombinations = (combinationsRes.data ?? []).filter(
@@ -405,22 +473,6 @@ export const getTargetGradePlan = cache(
         cfMappingByCombinationId.set(row.combination_id, row)
       }
 
-      // Identify required route papers
-      const routePapers = (
-        matchingRoute as unknown as {
-          subject_route_papers: Array<{
-            subject_paper_id: string
-            stage: PaperStage
-          }>
-        }
-      ).subject_route_papers
-
-      // Staged route model: AS papers are modeled as 1 carry-forward token; planning components are A2 components!
-      const isStagedRoute = enrollment.study_route === 'staged'
-      const requiredPlanningPapers = isStagedRoute
-        ? routePapers.filter((rp) => rp.stage === 'a2')
-        : routePapers
-
       const userVariantSelections = options.selectedVariants ?? {}
 
       // Identify explicit variant choices that exist in published component data
@@ -458,7 +510,7 @@ export const getTargetGradePlan = cache(
           const tokens = allCombTokens.filter((t) => t.combination_id === comb.id)
 
           // Staged route requirement: carry_forward token for AS
-          if (isStagedRoute) {
+          if (isStagedA2Planning) {
             const hasApprovedCf = tokens.some(
               (t) =>
                 t.token_kind === 'carry_forward' &&
@@ -553,7 +605,7 @@ export const getTargetGradePlan = cache(
         const tokens = allCombTokens.filter((t) => t.combination_id === comb.id)
 
         // For staged route: ensure 1 approved carry_forward token for AS
-        if (isStagedRoute) {
+        if (isStagedA2Planning) {
           const hasApprovedCf = tokens.some(
             (t) =>
               t.token_kind === 'carry_forward' &&
@@ -592,7 +644,7 @@ export const getTargetGradePlan = cache(
       let selectedCarryForwardOption: CarryForwardSittingOption | null = null
       let matchingCombinations: CombinationRecord[] = matchingBeforeCf
 
-      if (isStagedRoute) {
+      if (isStagedA2Planning) {
         const optionByToken = new Map<string, CarryForwardSittingOption>()
         for (const comb of matchingBeforeCf) {
           const mapping = cfMappingByCombinationId.get(comb.id)
@@ -755,7 +807,7 @@ export const getTargetGradePlan = cache(
 
         const chosenVariant =
           userVariantSelections[rp.subject_paper_id] ??
-          (isStagedRoute ? resolvedVariantCode : null) ??
+          (isStagedA2Planning ? resolvedVariantCode : null) ??
           undefined
 
         if (chosenVariant && chosenVariant !== 'unknown') {
@@ -1037,13 +1089,15 @@ export const getTargetGradePlan = cache(
 
       let latestComparableGrade: string | null = null
 
-      // Staged historical sitting requires AS contribution: without verified weighted AS mark, return null
-      if (!isStagedRoute && historicalPubIds.length > 0) {
+      // A staged A2 sitting requires its carried AS contribution, so it is not
+      // comparable to a component-only historical sitting. Staged AS planning
+      // uses the same comparable-sitting logic as an AS-only route.
+      if (!isStagedA2Planning && historicalPubIds.length > 0) {
         const histCombsRes = await supabase
           .from('published_grade_threshold_combinations')
           .select('id, publication_id, canonical_key, qualification_level, grade_threshold_publications!inner(exam_year, exam_series)')
           .in('publication_id', historicalPubIds)
-          .eq('atlas_route_id', matchingRoute.id)
+          .eq('atlas_route_id', thresholdRoute.id)
           .eq('planner_eligibility', 'eligible')
 
         // Propagate query errors instead of silently masking them
@@ -1117,7 +1171,7 @@ export const getTargetGradePlan = cache(
           const histTokens = (histTokensRes.data ?? []) as unknown as HistTokenRow[]
           const histMarks = (histMarksRes.data ?? []) as unknown as HistMarkRow[]
 
-          const expectedRouteSet = routePapers.map((rp) => ({
+          const expectedRouteSet = requiredPlanningPapers.map((rp) => ({
             subjectPaperId: rp.subject_paper_id,
             stage: rp.stage,
           }))
@@ -1248,7 +1302,7 @@ export const getTargetGradePlan = cache(
       let asEstimatedContribution = 0
       let remainingA2Required = officialCombinedTarget ? (officialCombinedTarget as number) : 0
 
-      if (isStagedRoute && resolvedCombination !== null && officialCombinedTarget !== null) {
+      if (isStagedA2Planning && resolvedCombination !== null && officialCombinedTarget !== null) {
         const cfToken = allCombTokens.find(
           (t) =>
             t.combination_id === resolvedCombination.id &&
@@ -1401,12 +1455,12 @@ export const getTargetGradePlan = cache(
 
       if (isAllocationEligible && officialCombinedTarget !== null) {
         targetToAllocate = weightedMark(
-          isStagedRoute ? remainingA2Required : (officialCombinedTarget as number)
+          isStagedA2Planning ? remainingA2Required : (officialCombinedTarget as number)
         )
 
         targetToAllocateWithMargin = targetToAllocate
         if (adjustedCombinedTarget !== null) {
-          const marginBase = isStagedRoute
+          const marginBase = isStagedA2Planning
             ? (adjustedCombinedTarget as number) - asEstimatedContribution
             : (adjustedCombinedTarget as number)
 
@@ -1457,7 +1511,7 @@ export const getTargetGradePlan = cache(
         isAllocationEligible &&
         baseAllocation !== null &&
         (!baseAllocation.isMathematicallyPossible ||
-          (isStagedRoute &&
+          (isStagedA2Planning &&
             a2MaxWeightedCapacity !== null &&
             remainingA2Required > a2MaxWeightedCapacity))
 
@@ -1548,14 +1602,15 @@ export const getTargetGradePlan = cache(
       }
 
       // Performance claims:
-      // For staged route: AS planning contribution is NOT earned student score.
-      // Do not treat as earned score; keep estimatedCombinedMark, marksStillNeeded, and predicted grade null.
+      // For staged A2 planning, a provisional AS contribution is not earned
+      // student score. Staged AS planning, however, is a normal AS paper plan
+      // and may calculate an AS estimate from the learner's paper evidence.
       let estimatedCombinedMark: WeightedMark | null = null
       let marksStillNeeded: WeightedMark | null = null
       let rollingPredictedGrade: string | null = null
       let estimatedCombinedUnavailableReason: string | undefined = undefined
 
-      if (isStagedRoute) {
+      if (isStagedA2Planning) {
         estimatedCombinedUnavailableReason =
           'For staged routes, official AS marks must be verified before calculating combined totals.'
       } else if (!resolvedCombination) {
@@ -1607,6 +1662,7 @@ export const getTargetGradePlan = cache(
         subjectCode: subject.code,
         colorHex: subject.color_hex,
         studyRoute: enrollment.study_route,
+        currentStage: enrollment.current_stage,
         targetGrade: enrollment.target_grade!,
         officialCombinedTarget,
         combinedMaximumMark,
@@ -1616,7 +1672,7 @@ export const getTargetGradePlan = cache(
         rollingPredictedGrade,
         stagedBreakdown,
         selectedCarryForwardOption,
-        availableCarryForwardOptions: isStagedRoute ? availableCarryForwardOptions : undefined,
+        availableCarryForwardOptions: isStagedA2Planning ? availableCarryForwardOptions : undefined,
         provenance,
         perPaperAllocationEligible: isAllocationEligible,
         safetyMargin,

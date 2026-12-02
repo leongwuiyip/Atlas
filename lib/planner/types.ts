@@ -199,6 +199,7 @@ export interface SubjectLevelPlanSummary {
   readonly subjectCode: string | null
   readonly colorHex: string
   readonly studyRoute: string
+  readonly currentStage?: PaperStage | null
   readonly targetGrade: TargetGrade
   readonly officialCombinedTarget: WeightedMark | null
   readonly combinedMaximumMark: WeightedMark | null

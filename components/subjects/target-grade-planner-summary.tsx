@@ -35,6 +35,10 @@ export default function TargetGradePlannerSummary({
   } = summary
 
   const isMarginActive = safetyMargin.type !== 'none'
+  const isStagedAsPlanning =
+    summary.studyRoute === 'staged' && summary.currentStage === 'as'
+  const isStagedA2Planning = summary.studyRoute === 'staged' && !isStagedAsPlanning
+  const asTargetGrade = targetGrade === 'A*' ? 'A' : targetGrade
 
   return (
     <div
@@ -109,6 +113,32 @@ export default function TargetGradePlannerSummary({
         </div>
       )}
 
+      {isStagedAsPlanning && (
+        <div
+          role="note"
+          aria-label="Staged AS phase planning notice"
+          style={{
+            padding: '12px 14px',
+            background: 'rgba(59, 130, 246, 0.08)',
+            border: '1px solid rgba(59, 130, 246, 0.25)',
+            borderRadius: 'var(--radius-md)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 10,
+            fontSize: '0.8125rem',
+            color: 'var(--text-secondary)',
+            lineHeight: 1.4,
+          }}
+        >
+          <Info size={16} color="var(--accent)" style={{ flexShrink: 0 }} aria-hidden="true" />
+          <div>
+            <strong>AS phase plan:</strong> These minimum paper targets use the official AS
+            qualification threshold for the AS papers in your staged route. After your official AS
+            result is recorded, Atlas will switch to the remaining A2 marks needed.
+          </div>
+        </div>
+      )}
+
       {/* Main Grid: Official Combined Threshold & Student Projections */}
       <div
         style={{
@@ -139,7 +169,9 @@ export default function TargetGradePlannerSummary({
               }}
             >
               <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                Combined Target ({targetGrade})
+                {isStagedAsPlanning
+                  ? `AS Target (${asTargetGrade}${targetGrade === 'A*' ? ' toward A*' : ''})`
+                  : `Combined Target (${targetGrade})`}
               </span>
               <span
                 style={{
@@ -235,7 +267,7 @@ export default function TargetGradePlannerSummary({
               }}
             >
               <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                Estimated Combined Mark
+                {isStagedAsPlanning ? 'Estimated AS Mark' : 'Estimated Combined Mark'}
               </span>
               <span
                 style={{
@@ -262,7 +294,7 @@ export default function TargetGradePlannerSummary({
                 </>
               ) : (
                 <span style={{ fontSize: '1.125rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                  {summary.studyRoute === 'staged'
+                  {isStagedA2Planning
                     ? 'Awaiting verified AS mark'
                     : !summary.isOptionResolved
                     ? 'Option code unresolved'
@@ -287,7 +319,7 @@ export default function TargetGradePlannerSummary({
               )
             ) : (
               summary.estimatedCombinedUnavailableReason ??
-              (summary.studyRoute === 'staged'
+              (isStagedA2Planning
                 ? 'Official AS mark required for staged route combined total'
                 : !summary.isOptionResolved
                 ? 'Select paper variants to resolve official combination'
@@ -337,7 +369,7 @@ export default function TargetGradePlannerSummary({
             <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               {rollingPredictedGrade ?? (
                 <span style={{ fontSize: '1rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                  {summary.studyRoute === 'staged'
+                  {isStagedA2Planning
                     ? 'Awaiting verified AS mark'
                     : !summary.isOptionResolved
                     ? 'Option code unresolved'
@@ -353,7 +385,7 @@ export default function TargetGradePlannerSummary({
               <span>Latest complete sitting: <strong>Grade {latestComparableGrade}</strong></span>
             ) : rollingPredictedGrade ? (
               <span>Based on weighted paper baselines across logged sittings</span>
-            ) : summary.studyRoute === 'staged' ? (
+            ) : isStagedA2Planning ? (
               <span>Predictions for staged routes require verified AS performance evidence</span>
             ) : !summary.isOptionResolved ? (
               <span>Select paper variants to enable combination prediction</span>
@@ -365,7 +397,7 @@ export default function TargetGradePlannerSummary({
       </div>
 
       {/* Staged Carry-Forward Sitting Selector */}
-      {summary.studyRoute === 'staged' &&
+      {isStagedA2Planning &&
         summary.availableCarryForwardOptions &&
         summary.availableCarryForwardOptions.length > 1 &&
         onSelectCarryForwardToken && (
