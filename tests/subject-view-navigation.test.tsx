@@ -29,6 +29,10 @@ vi.mock('@/lib/actions/target-planner', () => ({
   getTargetGradePlan: (...args: unknown[]) => mockGetTargetGradePlan(...args),
 }))
 
+vi.mock('@/lib/supabase/authenticated', () => ({
+  getAuthenticatedContext: vi.fn(async () => ({ user: { id: 'user-1' } })),
+}))
+
 vi.mock('@/components/subjects/chapter-groups', () => ({
   default: () => <div data-testid="chapter-groups">Chapter Groups Content</div>,
 }))

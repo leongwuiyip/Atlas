@@ -36,6 +36,7 @@ import ExamDatePicker from '@/components/subjects/exam-date-picker'
 import TargetGradePlannerSummary from '@/components/subjects/target-grade-planner-summary'
 import { LogPaperModal } from '@/components/papers/log-paper-modal'
 import NavLink from '@/components/nav-link'
+import MobileAccountMenu from '@/components/mobile-account-menu'
 import type { SubjectLevelPlanSummary } from '@/lib/planner'
 
 function makeSummary(overrides: Partial<SubjectLevelPlanSummary> = {}): SubjectLevelPlanSummary {
@@ -193,6 +194,10 @@ describe('Milestone 5 Gate 4 UI Remediation Regressions', () => {
 
       const css = fs.readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8')
       const layout = fs.readFileSync(path.join(process.cwd(), 'app/(app)/layout.tsx'), 'utf8')
+      const mobileMenuSrc = fs.readFileSync(
+        path.join(process.cwd(), 'components/mobile-account-menu.tsx'),
+        'utf8'
+      )
       expect(css).toContain('grid-template-areas: "logo account";')
       expect(css).toContain('.app-mobile-account-menu')
       expect(css).toContain('.app-mobile-bottom-nav')
@@ -200,11 +205,110 @@ describe('Milestone 5 Gate 4 UI Remediation Regressions', () => {
       expect(css).toContain('padding-bottom: calc(64px + env(safe-area-inset-bottom));')
       expect(layout).toContain('aria-label="Mobile navigation"')
       expect(layout).toContain('variant="mobile-bottom"')
-      expect(layout).toContain('aria-label="Open account menu"')
+      expect(layout).toContain('<MobileAccountMenu')
+      expect(mobileMenuSrc).toContain('aria-label="Open account menu"')
+    })
+
+    it('restores focus to trigger on Cancel and Escape, and cycles Tab focus within popover when Save is disabled or enabled', () => {
+      render(
+        <div>
+          <button type="button">Outside control</button>
+          <ExamDatePicker
+            subjectId="subj-kbd"
+            currentDate="2026-06-01"
+            countdownLabel="15d"
+            countdownColor="#3b82f6"
+          />
+        </div>
+      )
+
+      const trigger = screen.getByRole('button', { name: /exam date/i })
+      fireEvent.click(trigger)
+
+      const input = screen.getByLabelText('Exam date') as HTMLInputElement
+      const cancelBtn = screen.getByRole('button', { name: /cancel/i })
+      const saveBtn = screen.getByRole('button', { name: /^save$/i }) as HTMLButtonElement
+      expect(saveBtn.disabled).toBe(true)
+      expect(document.activeElement).toBe(input)
+
+      // Disabled-Save focus cycling: input -> Cancel -> wraps to input; Shift+Tab wraps to Cancel
+      cancelBtn.focus()
+      fireEvent.keyDown(cancelBtn, { key: 'Tab' })
+      expect(document.activeElement).toBe(input)
+
+      fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(cancelBtn)
+
+      // Cancel discards edit and restores trigger focus
+      fireEvent.change(input, { target: { value: '2026-11-10' } })
+      expect(saveBtn.disabled).toBe(false)
+      fireEvent.click(cancelBtn)
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(trigger)
+
+      // Reopen, verify enabled-Save focus cycling, and Escape restores trigger focus
+      fireEvent.click(trigger)
+      const input2 = screen.getByLabelText('Exam date') as HTMLInputElement
+      const cancelBtn2 = screen.getByRole('button', { name: /cancel/i })
+      fireEvent.change(input2, { target: { value: '2026-11-15' } })
+      const saveBtn2 = screen.getByRole('button', { name: /^save$/i }) as HTMLButtonElement
+      expect(saveBtn2.disabled).toBe(false)
+
+      saveBtn2.focus()
+      fireEvent.keyDown(saveBtn2, { key: 'Tab' })
+      expect(document.activeElement).toBe(input2)
+
+      fireEvent.keyDown(input2, { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(saveBtn2)
+
+      cancelBtn2.focus()
+      fireEvent.keyDown(cancelBtn2, { key: 'Escape' })
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(trigger)
     })
   })
 
-  describe('mobile application navigation', () => {
+  describe('mobile and desktop application navigation', () => {
+    it('restores desktop header navigation and user controls at >= 640px while hiding mobile controls', () => {
+      const css = fs.readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8')
+      expect(css).toMatch(/@media\s*\(min-width:\s*640px\)\s*\{[\s\S]*?\.app-header-nav\s*\{[\s\S]*?display:\s*flex;/)
+      expect(css).toMatch(/@media\s*\(min-width:\s*640px\)\s*\{[\s\S]*?\.app-header-user\s*\{[\s\S]*?display:\s*flex;/)
+      expect(css).toMatch(/@media\s*\(min-width:\s*640px\)\s*\{[\s\S]*?\.app-mobile-account-menu,\s*\.app-mobile-bottom-nav\s*\{[\s\S]*?display:\s*none;/)
+    })
+
+    it('opens mobile account menu, dismisses on Escape with focus restoration and on outside pointerdown, and keeps Sign out form', () => {
+      const signOutSpy = vi.fn()
+      render(
+        <div>
+          <div data-testid="outside-area">Outside</div>
+          <MobileAccountMenu displayName="@atlas_test" signOutAction={signOutSpy} />
+        </div>
+      )
+
+      const trigger = screen.getByRole('button', { name: /open account menu/i })
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+
+      // Open
+      fireEvent.click(trigger)
+      expect(trigger.getAttribute('aria-expanded')).toBe('true')
+      expect(screen.getByText('@atlas_test')).toBeTruthy()
+      const signOutBtn = screen.getByRole('button', { name: /sign out/i })
+      expect(signOutBtn.closest('form')).toBeTruthy()
+
+      // Escape closes and restores focus to trigger
+      signOutBtn.focus()
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(screen.queryByRole('button', { name: /sign out/i })).toBeNull()
+      expect(document.activeElement).toBe(trigger)
+
+      // Reopen and outside pointerdown closes
+      fireEvent.click(trigger)
+      expect(trigger.getAttribute('aria-expanded')).toBe('true')
+      fireEvent.pointerDown(screen.getByTestId('outside-area'))
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(screen.queryByRole('button', { name: /sign out/i })).toBeNull()
+    })
     it('keeps each primary destination directly reachable and exposes the current page', () => {
       render(
         <nav aria-label="Mobile navigation">

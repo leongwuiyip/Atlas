@@ -1,6 +1,8 @@
+import crypto from 'node:crypto'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
+import { getAuthenticatedContext } from '@/lib/supabase/authenticated'
 import {
   Calculator, Sigma, Zap, FlaskConical, Leaf, Code2, TrendingUp,
   BookOpen, Globe, Type, BookMarked, Brain, Users, Briefcase,
@@ -45,11 +47,16 @@ export default async function SubjectDetailPage({
   const resolvedSearchParams = searchParams ? await searchParams : {}
   const activeView = resolveSubjectDetailView(resolvedSearchParams.view)
 
-  const [data, initialTargetPlan] = await Promise.all([
+  const [authContext, data, initialTargetPlan] = await Promise.all([
+    activeView === 'planner' ? getAuthenticatedContext() : Promise.resolve({ user: null }),
     getSubjectDetail(subjectId),
     activeView === 'planner' ? getTargetGradePlan(subjectId) : Promise.resolve(null),
   ])
   if (!data) notFound()
+
+  const accountScope = authContext.user?.id
+    ? crypto.createHash('sha256').update(authContext.user.id).digest('hex').slice(0, 16)
+    : undefined
 
   const {
     subject,
@@ -209,6 +216,7 @@ export default async function SubjectDetailPage({
             }`}
             subjectId={subject.id}
             subjectColor={subject.color_hex}
+            accountScope={accountScope}
             initialResult={initialTargetPlan}
           />
         </section>

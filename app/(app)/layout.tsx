@@ -3,11 +3,11 @@ import { redirect } from 'next/navigation'
 import { signOut } from '@/lib/supabase/actions'
 import { getAuthenticatedContext, getCurrentProfile } from '@/lib/supabase/authenticated'
 import NavLink from '@/components/nav-link'
+import MobileAccountMenu from '@/components/mobile-account-menu'
 import TimezoneSync from '@/components/timezone-sync'
 import WhatsNewModal from '@/components/whats-new-modal'
 import MotionProvider from '@/components/motion-provider'
 import { CURRENT_RELEASE } from '@/lib/version'
-import { UserRound } from 'lucide-react'
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard' },
@@ -101,20 +101,7 @@ export default async function AppLayout({
           </div>
 
           {/* 4. Compact account controls for narrow mobile headers */}
-          <details className="app-mobile-account-menu">
-            <summary aria-label="Open account menu" className="app-mobile-account-summary">
-              <UserRound size={20} aria-hidden="true" />
-              <span>Account</span>
-            </summary>
-            <div className="app-mobile-account-popover">
-              <span className="app-mobile-account-name">{displayName || 'Account'}</span>
-              <form action={signOut}>
-                <button type="submit" className="btn btn-ghost app-mobile-sign-out">
-                  Sign out
-                </button>
-              </form>
-            </div>
-          </details>
+          <MobileAccountMenu displayName={displayName} signOutAction={signOut} />
         </header>
 
         {/* ── Page content ───────────────────────────────────────────────── */}

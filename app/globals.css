@@ -468,6 +468,7 @@ body {
 
 @media (min-width: 640px) {
   .app-header-nav {
+    display: flex;
     flex-wrap: nowrap;
     gap: 4px;
     width: auto;
@@ -490,6 +491,7 @@ body {
 
 @media (min-width: 640px) {
   .app-header-user {
+    display: flex;
     height: 100%;
     margin-left: 20px;
     gap: 10px;
@@ -529,7 +531,8 @@ body {
   outline-offset: 2px;
 }
 
-.app-mobile-account-menu[open] .app-mobile-account-summary {
+.app-mobile-account-menu[open] .app-mobile-account-summary,
+.app-mobile-account-menu[data-open="true"] .app-mobile-account-summary {
   color: var(--text-primary);
   background: var(--bg-active);
 }

@@ -44,6 +44,8 @@ export default function ExamDatePicker({
   })
   const ref = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const prefersReduced = useReducedMotion()
 
   if (prevCurrentDate !== currentDate) {
@@ -87,6 +89,8 @@ export default function ExamDatePicker({
   useEffect(() => {
     if (!open) return
 
+    inputRef.current?.focus()
+
     function closeOnOutsideClick(event: MouseEvent) {
       if (isPending) return
       if (ref.current && !ref.current.contains(event.target as Node)) {
@@ -96,15 +100,34 @@ export default function ExamDatePicker({
       }
     }
 
+    function handleDocumentKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        if (isPending) return
+        event.preventDefault()
+        event.stopPropagation()
+        setDate(savedDate ?? '')
+        setError(null)
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+
     document.addEventListener('mousedown', closeOnOutsideClick)
-    return () => document.removeEventListener('mousedown', closeOnOutsideClick)
+    document.addEventListener('keydown', handleDocumentKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick)
+      document.removeEventListener('keydown', handleDocumentKeyDown)
+    }
   }, [open, isPending, savedDate])
 
-  const close = () => {
+  const close = (restoreFocus = false) => {
     if (isPending) return
     setDate(savedDate ?? '')
     setError(null)
     setOpen(false)
+    if (restoreFocus) {
+      triggerRef.current?.focus()
+    }
   }
 
   const save = () => {
@@ -120,21 +143,54 @@ export default function ExamDatePicker({
 
       setSavedDate(date)
       setOpen(false)
+      triggerRef.current?.focus()
       router.refresh()
     })
+  }
+
+  const handlePopoverKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!open) return
+
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close(true)
+      return
+    }
+
+    if (event.key === 'Tab' && popoverRef.current) {
+      const focusables = Array.from(
+        popoverRef.current.querySelectorAll<HTMLElement>(
+          'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      )
+      if (focusables.length === 0) return
+
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      const active = document.activeElement as HTMLElement | null
+
+      if (!active || !popoverRef.current.contains(active)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+        return
+      }
+
+      if (event.shiftKey && active === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
   }
 
   return (
     <div
       ref={ref}
       style={{ position: 'relative' }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && open) {
-          event.stopPropagation()
-          close()
-          triggerRef.current?.focus()
-        }
-      }}
+      onKeyDown={handlePopoverKeyDown}
     >
       <button
         ref={triggerRef}
@@ -168,6 +224,9 @@ export default function ExamDatePicker({
       <AnimatePresence>
         {open && (
           <motion.div
+            ref={popoverRef}
+            role="dialog"
+            aria-label="Change exam date"
             initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
             animate={prefersReduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
             exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
@@ -207,6 +266,7 @@ export default function ExamDatePicker({
                 Exam date
               </label>
               <input
+                ref={inputRef}
                 id={`exam-date-${subjectId}`}
                 type="date"
                 value={date}
@@ -237,7 +297,7 @@ export default function ExamDatePicker({
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
                 <button
                   type="button"
-                  onClick={close}
+                  onClick={() => close(true)}
                   disabled={isPending}
                   className="btn btn-ghost touch-target-btn"
                   style={{ height: 44, minHeight: 44, padding: '0 14px', fontSize: '0.8125rem' }}

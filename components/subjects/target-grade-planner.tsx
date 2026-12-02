@@ -1,11 +1,12 @@
 'use client'
 
-import React, { useRef, useState, useTransition } from 'react'
+import React, { useEffect, useRef, useState, useTransition } from 'react'
 import type {
   PlannerResult,
   SafetyMarginOption,
 } from '@/lib/planner'
 import { getTargetGradePlan } from '@/lib/actions/target-planner'
+import { getSafeLocalStorage } from '@/lib/storage'
 import TargetGradePlannerSummary from './target-grade-planner-summary'
 import TargetGradePlannerPaperCard from './target-grade-planner-paper-card'
 import TargetGradePlannerEmptyState from './target-grade-planner-empty-states'
@@ -13,7 +14,141 @@ import TargetGradePlannerEmptyState from './target-grade-planner-empty-states'
 interface Props {
   readonly subjectId: string
   readonly subjectColor: string
+  readonly accountScope?: string
   readonly initialResult: PlannerResult
+}
+
+function getVariantStorageKey(subjectId: string, accountScope?: string): string {
+  return `atlas_planner_variants_v1:${accountScope ?? 'default'}:${subjectId}`
+}
+
+function readPersistedVariants(storageKey: string): Record<string, string> {
+  const storage = getSafeLocalStorage()
+  if (!storage) return {}
+
+  try {
+    const raw = storage.getItem(storageKey)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed) ||
+      (parsed as { version?: unknown }).version !== 1
+    ) {
+      storage.removeItem(storageKey)
+      return {}
+    }
+
+    const rawVariants = (parsed as { variants?: unknown }).variants
+    if (!rawVariants || typeof rawVariants !== 'object' || Array.isArray(rawVariants)) {
+      storage.removeItem(storageKey)
+      return {}
+    }
+
+    const clean: Record<string, string> = {}
+    for (const [paperId, variant] of Object.entries(rawVariants)) {
+      if (
+        typeof paperId === 'string' &&
+        paperId.trim().length > 0 &&
+        typeof variant === 'string' &&
+        variant.trim().length > 0
+      ) {
+        clean[paperId] = variant
+      }
+    }
+    return clean
+  } catch {
+    try {
+      storage.removeItem(storageKey)
+    } catch {
+      // Ignore storage cleanup failures
+    }
+    return {}
+  }
+}
+
+function writePersistedVariants(storageKey: string, variants: Record<string, string>): void {
+  const storage = getSafeLocalStorage()
+  if (!storage) return
+
+  const clean: Record<string, string> = {}
+  for (const [paperId, variant] of Object.entries(variants)) {
+    if (paperId.trim().length > 0 && typeof variant === 'string' && variant.trim().length > 0) {
+      clean[paperId] = variant
+    }
+  }
+
+  try {
+    if (Object.keys(clean).length === 0) {
+      storage.removeItem(storageKey)
+    } else {
+      storage.setItem(storageKey, JSON.stringify({ version: 1, variants: clean }))
+    }
+  } catch {
+    // Ignore storage write failures (e.g. private mode or quota exceeded)
+  }
+}
+
+function clearPersistedVariants(storageKey: string): void {
+  const storage = getSafeLocalStorage()
+  if (!storage) return
+  try {
+    storage.removeItem(storageKey)
+  } catch {
+    // Ignore storage removal failures
+  }
+}
+
+function pruneVariantsForResult(
+  variants: Record<string, string>,
+  res: PlannerResult
+): Record<string, string> {
+  if (res.status !== 'available' && res.status !== 'missing-weighting') {
+    return variants
+  }
+
+  const allowedByPaper = new Map<string, Set<string>>()
+  for (const paperPlan of res.paperPlans) {
+    allowedByPaper.set(
+      paperPlan.subjectPaperId,
+      new Set(paperPlan.availableVariants.map((option) => option.variantCode))
+    )
+  }
+
+  const pruned: Record<string, string> = {}
+  for (const [paperId, variant] of Object.entries(variants)) {
+    const allowed = allowedByPaper.get(paperId)
+    if (!allowed) continue
+    if (variant === 'unknown' || allowed.has(variant)) {
+      pruned[paperId] = variant
+    }
+  }
+  return pruned
+}
+
+function variantsEqual(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  return keysA.every((key) => a[key] === b[key])
+}
+
+function needsRecomputeForVariants(
+  variants: Record<string, string>,
+  res: PlannerResult
+): boolean {
+  if (Object.keys(variants).length === 0) return false
+  if (res.status === 'available' || res.status === 'missing-weighting') {
+    return res.paperPlans.some((paperPlan) => {
+      const chosen = variants[paperPlan.subjectPaperId]
+      return Boolean(chosen) && chosen !== (paperPlan.targetVariantChoice ?? 'unknown')
+    })
+  }
+  if (res.status === 'threshold-unavailable') {
+    return Object.values(variants).some((v) => Boolean(v) && v !== 'unknown')
+  }
+  return false
 }
 
 function extractCfTokenFromResult(res: PlannerResult): string | null {
@@ -41,11 +176,39 @@ function isCfTokenCompatibleWithResult(res: PlannerResult, token: string | null)
   return false
 }
 
+function hasSummary(
+  res: PlannerResult
+): res is Extract<PlannerResult, { summary: unknown }> {
+  return (
+    res.status === 'available' ||
+    res.status === 'missing-weighting' ||
+    res.status === 'impossible-target'
+  )
+}
+
+function isResponseCompatibleWithGeneration(
+  updated: PlannerResult,
+  generationInitial: PlannerResult
+): boolean {
+  if (!hasSummary(updated) || !hasSummary(generationInitial)) {
+    return true
+  }
+
+  return (
+    updated.summary.subjectId === generationInitial.summary.subjectId &&
+    updated.summary.studyRoute === generationInitial.summary.studyRoute &&
+    updated.summary.currentStage === generationInitial.summary.currentStage &&
+    updated.summary.targetGrade === generationInitial.summary.targetGrade
+  )
+}
+
 export default function TargetGradePlanner({
   subjectId,
   subjectColor,
+  accountScope,
   initialResult,
 }: Props) {
+  const storageKey = getVariantStorageKey(subjectId, accountScope)
   const [result, setResult] = useState<PlannerResult>(initialResult)
   const [prevInitialResult, setPrevInitialResult] = useState<PlannerResult>(initialResult)
   const [prevSubjectId, setPrevSubjectId] = useState<string>(subjectId)
@@ -55,6 +218,7 @@ export default function TargetGradePlanner({
   )
   const [safetyMargin, setSafetyMargin] = useState<SafetyMarginOption>({ type: 'none' })
   const [isPending, startTransition] = useTransition()
+  const generationRef = useRef(0)
   const requestIdRef = useRef(0)
 
   // Synchronize planner state when parent passes a new initialResult or subjectId
@@ -63,18 +227,62 @@ export default function TargetGradePlanner({
     setPrevSubjectId(subjectId)
     setPrevInitialResult(initialResult)
     setResult(initialResult)
-    setSelectedVariants({})
     setSafetyMargin({ type: 'none' })
     if (subjectChanged) {
+      setSelectedVariants({})
       setSelectedCarryForwardToken(extractCfTokenFromResult(initialResult))
-    } else if (!isCfTokenCompatibleWithResult(initialResult, selectedCarryForwardToken)) {
-      setSelectedCarryForwardToken(extractCfTokenFromResult(initialResult))
+    } else {
+      setSelectedVariants((current) => pruneVariantsForResult(current, initialResult))
+      if (!isCfTokenCompatibleWithResult(initialResult, selectedCarryForwardToken)) {
+        setSelectedCarryForwardToken(extractCfTokenFromResult(initialResult))
+      }
     }
   }
 
-  React.useEffect(() => {
-    requestIdRef.current++
-  }, [initialResult])
+  useEffect(() => {
+    const gen = ++generationRef.current
+    const baseReqId = ++requestIdRef.current
+    const expectedInitial = initialResult
+    const stored = readPersistedVariants(storageKey)
+    const pruned = pruneVariantsForResult(stored, initialResult)
+
+    if (!variantsEqual(stored, pruned)) {
+      writePersistedVariants(storageKey, pruned)
+    }
+
+    const shouldRecompute = needsRecomputeForVariants(pruned, initialResult)
+    if (!shouldRecompute && Object.keys(pruned).length === 0) {
+      return
+    }
+
+    const cf = extractCfTokenFromResult(initialResult)
+    const reqId = ++requestIdRef.current
+    if (reqId <= baseReqId) return
+
+    startTransition(async () => {
+      if (gen !== generationRef.current) return
+      setSelectedVariants(pruned)
+      if (!shouldRecompute) return
+
+      const updated = await getTargetGradePlan(subjectId, {
+        selectedVariants: pruned,
+        safetyMargin: { type: 'none' },
+        ...(cf ? { selectedCarryForwardToken: cf } : {}),
+      })
+      if (
+        gen === generationRef.current &&
+        reqId === requestIdRef.current &&
+        isResponseCompatibleWithGeneration(updated, expectedInitial)
+      ) {
+        const finalPruned = pruneVariantsForResult(pruned, updated)
+        if (!variantsEqual(pruned, finalPruned)) {
+          writePersistedVariants(storageKey, finalPruned)
+          setSelectedVariants(finalPruned)
+        }
+        setResult(updated)
+      }
+    })
+  }, [storageKey, subjectId, initialResult])
 
   const buildPlanOptions = (
     overrides: {
@@ -94,14 +302,25 @@ export default function TargetGradePlanner({
   // Handler for carry-forward sitting selection (race-condition protected)
   const handleSelectCarryForwardToken = (token: string) => {
     setSelectedCarryForwardToken(token)
+    const gen = generationRef.current
     const reqId = ++requestIdRef.current
+    const expectedInitial = initialResult
 
     startTransition(async () => {
       const updated = await getTargetGradePlan(
         subjectId,
         buildPlanOptions({ cfToken: token })
       )
-      if (reqId === requestIdRef.current) {
+      if (
+        gen === generationRef.current &&
+        reqId === requestIdRef.current &&
+        isResponseCompatibleWithGeneration(updated, expectedInitial)
+      ) {
+        const pruned = pruneVariantsForResult(selectedVariants, updated)
+        if (!variantsEqual(selectedVariants, pruned)) {
+          setSelectedVariants(pruned)
+          writePersistedVariants(storageKey, pruned)
+        }
         setResult(updated)
       }
     })
@@ -111,14 +330,26 @@ export default function TargetGradePlanner({
   const handleSelectVariant = (paperId: string, variant: string) => {
     const nextVariants = { ...selectedVariants, [paperId]: variant }
     setSelectedVariants(nextVariants)
+    writePersistedVariants(storageKey, nextVariants)
+    const gen = generationRef.current
     const reqId = ++requestIdRef.current
+    const expectedInitial = initialResult
 
     startTransition(async () => {
       const updated = await getTargetGradePlan(
         subjectId,
         buildPlanOptions({ variants: nextVariants })
       )
-      if (reqId === requestIdRef.current) {
+      if (
+        gen === generationRef.current &&
+        reqId === requestIdRef.current &&
+        isResponseCompatibleWithGeneration(updated, expectedInitial)
+      ) {
+        const pruned = pruneVariantsForResult(nextVariants, updated)
+        if (!variantsEqual(nextVariants, pruned)) {
+          setSelectedVariants(pruned)
+          writePersistedVariants(storageKey, pruned)
+        }
         if (
           selectedCarryForwardToken &&
           !isCfTokenCompatibleWithResult(updated, selectedCarryForwardToken)
@@ -133,14 +364,20 @@ export default function TargetGradePlanner({
   // Handler for safety margin selection (race-condition protected)
   const handleSelectSafetyMargin = (margin: SafetyMarginOption) => {
     setSafetyMargin(margin)
+    const gen = generationRef.current
     const reqId = ++requestIdRef.current
+    const expectedInitial = initialResult
 
     startTransition(async () => {
       const updated = await getTargetGradePlan(
         subjectId,
         buildPlanOptions({ margin })
       )
-      if (reqId === requestIdRef.current) {
+      if (
+        gen === generationRef.current &&
+        reqId === requestIdRef.current &&
+        isResponseCompatibleWithGeneration(updated, expectedInitial)
+      ) {
         setResult(updated)
       }
     })
@@ -148,10 +385,16 @@ export default function TargetGradePlanner({
 
   // Retry handler for query failures
   const handleRetry = () => {
+    const gen = generationRef.current
     const reqId = ++requestIdRef.current
+    const expectedInitial = initialResult
     startTransition(async () => {
       const updated = await getTargetGradePlan(subjectId, buildPlanOptions())
-      if (reqId === requestIdRef.current) {
+      if (
+        gen === generationRef.current &&
+        reqId === requestIdRef.current &&
+        isResponseCompatibleWithGeneration(updated, expectedInitial)
+      ) {
         setResult(updated)
       }
     })
@@ -166,15 +409,22 @@ export default function TargetGradePlanner({
     const resetVariants: Record<string, string> = {}
     const resetMargin: SafetyMarginOption = { type: 'none' }
     setSelectedVariants(resetVariants)
+    clearPersistedVariants(storageKey)
     setSafetyMargin(resetMargin)
+    const gen = generationRef.current
     const reqId = ++requestIdRef.current
+    const expectedInitial = initialResult
 
     startTransition(async () => {
       const updated = await getTargetGradePlan(
         subjectId,
         buildPlanOptions({ variants: resetVariants, margin: resetMargin })
       )
-      if (reqId === requestIdRef.current) {
+      if (
+        gen === generationRef.current &&
+        reqId === requestIdRef.current &&
+        isResponseCompatibleWithGeneration(updated, expectedInitial)
+      ) {
         setResult(updated)
       }
     })
