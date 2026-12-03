@@ -367,7 +367,7 @@ describe('Milestone 5 Gate 4 UI Remediation Regressions', () => {
           onSelectSafetyMargin={vi.fn()}
         />
       )
-      expect(screen.getByText(/Predictions for staged routes require verified AS performance evidence/i)).toBeTruthy()
+      expect(screen.getByText(/Predictions for staged routes require a recorded actual AS result/i)).toBeTruthy()
 
       rerender(
         <TargetGradePlannerSummary

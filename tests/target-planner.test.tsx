@@ -1969,7 +1969,7 @@ describe('Milestone 5: Target-Grade Marks Planner', () => {
     expect(within(container).getByText('Atlas Estimate (Provisional AS Benchmark)')).toBeTruthy()
     expect(within(container).getByText('99 marks')).toBeTruthy()
     expect(within(container).getByText('98 / 125 marks')).toBeTruthy()
-    expect(within(container).getAllByText('Awaiting verified AS mark').length).toBe(2)
+    expect(within(container).getAllByText('Awaiting recorded AS mark').length).toBe(2)
 
     const marginButtons = container.querySelectorAll('button')
     for (const btn of marginButtons) {
@@ -2031,7 +2031,7 @@ describe('Milestone 5: Target-Grade Marks Planner', () => {
     expect(notice.textContent).toContain(
       'minimum paper targets use the official AS qualification threshold'
     )
-    expect(within(container).queryByText('Awaiting verified AS mark')).toBeNull()
+    expect(within(container).queryByText('Awaiting recorded AS mark')).toBeNull()
     expect(within(container).queryByText(/official AS mark required for staged route combined total/i)).toBeNull()
   })
 

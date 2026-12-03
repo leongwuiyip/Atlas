@@ -1,11 +1,20 @@
 'use client'
 
-import { useState } from 'react'
-import { Unlock, Settings, Award, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Unlock, Settings, Award, AlertCircle, CheckCircle2, RotateCcw, Pencil, Plus } from 'lucide-react'
 import ReadinessBar from './readiness-bar'
 import A2TransitionModal from './a2-transition-modal'
 import RouteSetupSheet from './route-setup-sheet'
-import type { Subject, UserSubject, SubjectPaperSelection, SubjectStageResult } from '@/types'
+import AsResultModal from './as-result-modal'
+import ExitA2PreviewDialog from './exit-a2-preview-dialog'
+import { selectAsStageResults } from '@/lib/subjects/as-result-selection'
+import type {
+  EligibleCarryForwardSitting,
+  Subject,
+  SubjectPaperSelection,
+  SubjectStageResult,
+  UserSubject,
+} from '@/types'
 
 interface Props {
   enrollment: UserSubject
@@ -14,6 +23,7 @@ interface Props {
   a2Readiness: number | null
   paperSelections?: SubjectPaperSelection[]
   stageResults?: SubjectStageResult[]
+  eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
 }
 
 const SESSION_MAP: Record<string, string> = {
@@ -29,9 +39,18 @@ export default function StageReadinessPanel({
   a2Readiness,
   paperSelections = [],
   stageResults = [],
+  eligibleCarryForwardSittings = [],
 }: Props) {
   const [showA2Modal, setShowA2Modal] = useState(false)
   const [showRouteModal, setShowRouteModal] = useState(false)
+  const [asResultOpener, setAsResultOpener] = useState<'record' | 'edit' | 'record_another' | null>(null)
+  const [showExitPreviewDialog, setShowExitPreviewDialog] = useState(false)
+  const [selectedActualId, setSelectedActualId] = useState<string | null>(null)
+
+  const recordTriggerRef = useRef<HTMLButtonElement>(null)
+  const editTriggerRef = useRef<HTMLButtonElement>(null)
+  const recordAnotherTriggerRef = useRef<HTMLButtonElement>(null)
+  const exitPreviewTriggerRef = useRef<HTMLButtonElement>(null)
 
   const { study_route: route, current_stage: stage } = enrollment
   const isUnconfirmed = route === 'unconfirmed'
@@ -39,9 +58,18 @@ export default function StageReadinessPanel({
   const isStagedAs = route === 'staged' && stage === 'as'
   const isStagedA2 = route === 'staged' && stage === 'a2'
   const isFullLevel = route === 'full_level'
+  const isManualA2Preview =
+    route === 'staged' &&
+    stage === 'a2' &&
+    enrollment.a2_unlock_method === 'manual'
 
-  // Find AS stage result if any
-  const asResult = stageResults.find((r) => r.stage === 'as')
+  const { actualResults, primaryResult: asResult } = selectAsStageResults(
+    stageResults,
+    selectedActualId
+  )
+  const selectedActualResult =
+    actualResults.find((r) => r.id === selectedActualId) ?? actualResults[0] ?? null
+  const canExitManualPreview = isManualA2Preview && actualResults.length === 0
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -220,7 +248,7 @@ export default function StageReadinessPanel({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span
                     style={{
                       fontSize: '0.75rem',
@@ -232,7 +260,7 @@ export default function StageReadinessPanel({
                       borderRadius: 4,
                     }}
                   >
-                    {asResult.result_type === 'actual' ? 'Official Actual' : `${asResult.result_type} (Estimate)`}
+                    {asResult.result_type === 'actual' ? 'User-Recorded Actual' : `${asResult.result_type} (Estimate)`}
                   </span>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                     {SESSION_MAP[asResult.exam_series] ?? asResult.exam_series} {asResult.exam_year}
@@ -242,6 +270,151 @@ export default function StageReadinessPanel({
             ) : (
               <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
                 No AS examination result recorded yet.
+              </div>
+            )}
+
+            {asResult && asResult.result_type === 'actual' && (
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                User-recorded mark (not independently verified by Cambridge).
+              </div>
+            )}
+
+            {actualResults.length > 1 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Recorded AS sittings ({actualResults.length})
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {actualResults.map((sitting) => {
+                    const isSelected = selectedActualResult?.id === sitting.id
+                    return (
+                      <button
+                        key={sitting.id}
+                        type="button"
+                        onClick={() => setSelectedActualId(sitting.id)}
+                        aria-pressed={isSelected}
+                        className="touch-target-btn"
+                        style={{
+                          minHeight: 44,
+                          minWidth: 44,
+                          padding: '6px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: isSelected
+                            ? `1px solid ${subject.color_hex}`
+                            : '1px solid var(--border-subtle)',
+                          background: isSelected ? `${subject.color_hex}18` : 'var(--bg-overlay)',
+                          color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)',
+                          fontSize: '0.75rem',
+                          fontWeight: isSelected ? 600 : 500,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {SESSION_MAP[sitting.exam_series] ?? sitting.exam_series} {sitting.exam_year} ({sitting.score_obtained}/{sitting.score_maximum})
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {isManualA2Preview && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                {selectedActualResult ? (
+                  <>
+                    <button
+                      ref={editTriggerRef}
+                      type="button"
+                      onClick={() => setAsResultOpener('edit')}
+                      className="btn btn-ghost touch-target-btn"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        minHeight: 44,
+                        minWidth: 44,
+                        padding: '0 14px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-subtle)',
+                        fontSize: '0.8125rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Edit actual AS result</span>
+                    </button>
+                    <button
+                      ref={recordAnotherTriggerRef}
+                      type="button"
+                      onClick={() => setAsResultOpener('record_another')}
+                      className="btn btn-ghost touch-target-btn"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        minHeight: 44,
+                        minWidth: 44,
+                        padding: '0 14px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-subtle)',
+                        fontSize: '0.8125rem',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Record another sitting</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    ref={recordTriggerRef}
+                    type="button"
+                    onClick={() => setAsResultOpener('record')}
+                    className="btn btn-primary touch-target-btn"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      minHeight: 44,
+                      minWidth: 44,
+                      padding: '0 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      fontSize: '0.8125rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Award size={14} aria-hidden="true" />
+                    <span>Record actual AS result</span>
+                  </button>
+                )}
+
+                {canExitManualPreview && (
+                  <button
+                    ref={exitPreviewTriggerRef}
+                    type="button"
+                    onClick={() => setShowExitPreviewDialog(true)}
+                    className="btn btn-ghost touch-target-btn"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      minHeight: 44,
+                      minWidth: 44,
+                      padding: '0 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                      fontSize: '0.8125rem',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                    <span>Exit A2 preview</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -284,6 +457,34 @@ export default function StageReadinessPanel({
           enrollment={enrollment}
           subject={subject}
           initialPaperSelections={paperSelections}
+        />
+      )}
+
+      {asResultOpener !== null && (
+        <AsResultModal
+          isOpen={true}
+          onClose={() => setAsResultOpener(null)}
+          enrollment={enrollment}
+          subject={subject}
+          editingResult={asResultOpener === 'edit' ? selectedActualResult : null}
+          eligibleCarryForwardSittings={eligibleCarryForwardSittings}
+          returnFocusRef={
+            asResultOpener === 'edit'
+              ? editTriggerRef
+              : asResultOpener === 'record_another'
+              ? recordAnotherTriggerRef
+              : recordTriggerRef
+          }
+        />
+      )}
+
+      {showExitPreviewDialog && (
+        <ExitA2PreviewDialog
+          isOpen={showExitPreviewDialog}
+          onClose={() => setShowExitPreviewDialog(false)}
+          enrollment={enrollment}
+          subject={subject}
+          returnFocusRef={exitPreviewTriggerRef}
         />
       )}
     </div>

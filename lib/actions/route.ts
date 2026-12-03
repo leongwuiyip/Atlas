@@ -10,6 +10,7 @@ import type {
 import type {
   SubjectRouteConfigInput,
   A2TransitionInput,
+  SaveManualA2PreviewAsResultInput,
 } from '@/types'
 
 const PaperSelectionSchema = z.object({
@@ -35,6 +36,34 @@ const TransitionA2Schema = z.object({
   carryForward: z.boolean().optional().default(false),
   paperSelections: z.array(PaperSelectionSchema).optional(),
 })
+
+const SaveManualA2PreviewAsResultSchema = z
+  .object({
+    userSubjectId: z.string().uuid(),
+    resultId: z.string().uuid().nullable().optional(),
+    scoreObtained: z.number().int().min(0).max(32767),
+    scoreMaximum: z.number().int().min(1).max(32767),
+    examSeries: z.enum(['feb_mar', 'may_jun', 'oct_nov']),
+    examYear: z.number().int().min(1990).max(2100),
+    carryForward: z.boolean().optional().default(false),
+  })
+  .refine((data) => data.scoreObtained <= data.scoreMaximum, {
+    message: 'Obtained score cannot exceed maximum score.',
+    path: ['scoreObtained'],
+  })
+
+const ExitManualA2PreviewSchema = z.object({
+  userSubjectId: z.string().uuid(),
+})
+
+function revalidateSubjectPaths() {
+  revalidatePath('/dashboard')
+  revalidatePath('/subjects')
+  revalidatePath('/subjects/[subjectId]', 'page')
+  revalidatePath('/past-papers')
+  revalidatePath('/logs')
+  revalidatePath('/stats')
+}
 
 /**
  * Atomic study route and paper selections configuration for an enrolled subject.
@@ -64,12 +93,7 @@ export async function configureSubjectRoute(
     return { error: error.message }
   }
 
-  revalidatePath('/dashboard')
-  revalidatePath('/subjects')
-  revalidatePath('/subjects/[subjectId]', 'page')
-  revalidatePath('/past-papers')
-  revalidatePath('/logs')
-  revalidatePath('/stats')
+  revalidateSubjectPaths()
   return { success: true }
 }
 
@@ -122,12 +146,122 @@ export async function transitionToA2(
     return { error: error.message || 'Failed to save AS result and unlock A2. Please try again.' }
   }
 
-  revalidatePath('/dashboard')
-  revalidatePath('/subjects')
-  revalidatePath('/subjects/[subjectId]', 'page')
-  revalidatePath('/past-papers')
-  revalidatePath('/logs')
-  revalidatePath('/stats')
+  revalidateSubjectPaths()
+  return { success: true }
+}
+
+/**
+ * Record or edit an actual AS result for an active staged A2 enrollment
+ * unlocked manually, without performing another A2 transition.
+ * Calls owner-scoped save_manual_a2_preview_as_result RPC.
+ */
+export async function saveManualA2PreviewAsResult(
+  input: SaveManualA2PreviewAsResultInput
+): Promise<{ success?: boolean; result?: SubjectStageResult; error?: string }> {
+  const parsed = SaveManualA2PreviewAsResultSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'Invalid AS result input.' }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { data, error } = await supabase.rpc('save_manual_a2_preview_as_result', {
+    p_user_subject_id: parsed.data.userSubjectId,
+    p_score_obtained: parsed.data.scoreObtained,
+    p_score_maximum: parsed.data.scoreMaximum,
+    p_exam_series: parsed.data.examSeries,
+    p_exam_year: parsed.data.examYear,
+    p_carry_forward: parsed.data.carryForward,
+    p_result_id: parsed.data.resultId ?? null,
+  })
+
+  if (error) {
+    console.error('saveManualA2PreviewAsResult error:', error)
+    const msg = error.message ?? ''
+    if (error.code === '23505' || msg.includes('ssr_unique')) {
+      return {
+        error: 'An actual AS result for this exam series and year already exists. Edit that sitting directly instead.',
+      }
+    }
+    if (msg.includes('approved staged route')) {
+      return { error: 'Carry-forward requires paper selections that match an approved staged route.' }
+    }
+    if (msg.includes('no published carry-forward evidence exists for your staged route')) {
+      return { error: 'Carry-forward is unavailable because no published carry-forward evidence exists for this staged route.' }
+    }
+    if (msg.includes('No published carry-forward evidence exists for')) {
+      return { error: 'No published carry-forward evidence exists for the selected exam series and year on this route.' }
+    }
+    if (msg.includes('does not match the official carry-forward maximum mark')) {
+      return { error: msg }
+    }
+    if (msg.includes('score_obtained') || msg.includes('ssr_score_valid')) {
+      return { error: 'Obtained score must be between 0 and the maximum score.' }
+    }
+    if (msg.includes('exam_year')) {
+      return { error: 'Exam year must be between 1990 and 2100.' }
+    }
+    if (msg.includes('archived')) {
+      return { error: 'Cannot record an AS result for an archived subject enrollment.' }
+    }
+    if (msg.includes('unlocked manually')) {
+      return { error: 'This action is only available while in manual A2 preview for a staged subject.' }
+    }
+    if (msg.includes('Stage result not found') || msg.includes('Only actual AS results')) {
+      return { error: 'The selected actual AS result could not be edited.' }
+    }
+    if (msg.includes('Not authenticated') || msg.includes('Enrollment not found')) {
+      return { error: 'Subject enrollment could not be verified for your account.' }
+    }
+    return { error: 'Failed to save actual AS result. Please check your entries and try again.' }
+  }
+
+  revalidateSubjectPaths()
+  return { success: true, result: (data ?? undefined) as SubjectStageResult | undefined }
+}
+
+/**
+ * Exit manual A2 preview back to AS stage while preserving all A2 work
+ * and historical data. Only allowed when no actual AS result exists.
+ * Calls owner-scoped exit_manual_a2_preview RPC.
+ */
+export async function exitManualA2Preview(
+  userSubjectId: string
+): Promise<{ success?: boolean; error?: string }> {
+  const parsed = ExitManualA2PreviewSchema.safeParse({ userSubjectId })
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'Invalid enrollment ID.' }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { error } = await supabase.rpc('exit_manual_a2_preview', {
+    p_user_subject_id: parsed.data.userSubjectId,
+  })
+
+  if (error) {
+    console.error('exitManualA2Preview error:', error)
+    const msg = error.message ?? ''
+    if (msg.includes('actual AS result')) {
+      return { error: 'Cannot exit A2 preview after an actual AS result has been recorded.' }
+    }
+    if (msg.includes('archived')) {
+      return { error: 'Cannot exit A2 preview for an archived subject enrollment.' }
+    }
+    if (msg.includes('unlocked manually')) {
+      return { error: 'Exit A2 preview is only available for staged subjects in manual A2 preview.' }
+    }
+    if (msg.includes('Not authenticated') || msg.includes('Enrollment not found')) {
+      return { error: 'Subject enrollment could not be verified for your account.' }
+    }
+    return { error: 'Failed to exit A2 preview. Please try again.' }
+  }
+
+  revalidateSubjectPaths()
   return { success: true }
 }
 

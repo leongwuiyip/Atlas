@@ -14,6 +14,8 @@ import type {
   UserChapter,
   SubjectPaperSelection,
   SubjectStageResult,
+  EligibleCarryForwardSitting,
+  PaperSession,
 } from '@/types'
 import {
   buildChapterPaperMap,
@@ -46,6 +48,7 @@ export interface SubjectDetailData {
   groups: ComponentGroup[]
   paperSelections: SubjectPaperSelection[]
   stageResults: SubjectStageResult[]
+  eligibleCarryForwardSittings?: EligibleCarryForwardSitting[]
   totalChapters: number
   completedChapters: number
   inProgressChapters: number
@@ -372,6 +375,79 @@ export const getSubjectDetail = cache(async (
   const paperSelections = (paperSelectionsResult.data ?? []) as SubjectPaperSelection[]
   const stageResults = (stageResultsResult.data ?? []) as SubjectStageResult[]
 
+  const eligibleCarryForwardSittings: EligibleCarryForwardSitting[] = []
+  if (
+    enrollment.study_route === 'staged' &&
+    enrollment.current_stage === 'a2' &&
+    enrollment.a2_unlock_method === 'manual' &&
+    paperSelections.length > 0
+  ) {
+    const { data: validRoutes } = await supabase
+      .from('subject_valid_routes')
+      .select('id, subject_route_papers(subject_paper_id, stage)')
+      .eq('subject_id', subjectId)
+      .eq('route', 'staged')
+
+    const matchedRoute = (validRoutes ?? []).find((route) => {
+      const routePapers = (route as unknown as {
+        subject_route_papers: Array<{ subject_paper_id: string; stage: string }>
+      }).subject_route_papers
+      return (
+        routePapers.length === paperSelections.length &&
+        routePapers.every((rp) =>
+          paperSelections.some(
+            (ps) => ps.subject_paper_id === rp.subject_paper_id && ps.stage === rp.stage
+          )
+        )
+      )
+    })
+
+    if (matchedRoute) {
+      const { data: cfRows } = await supabase
+        .from('published_grade_threshold_carry_forward_mappings')
+        .select('combination_id, token_id, carried_exam_series, carried_exam_year')
+        .eq('atlas_route_id', matchedRoute.id)
+
+      if (cfRows && cfRows.length > 0) {
+        const tokenIds = cfRows.map((r) => r.token_id)
+        const { data: tokenRows } = await supabase
+          .from('grade_threshold_combination_tokens')
+          .select('id, maximum_mark')
+          .in('id', tokenIds)
+          .eq('token_kind', 'carry_forward')
+          .eq('stage', 'as')
+
+        const maxByTokenId = new Map<string, number>()
+        for (const t of tokenRows ?? []) {
+          if (t.maximum_mark != null && Number(t.maximum_mark) > 0) {
+            maxByTokenId.set(t.id, Number(t.maximum_mark))
+          }
+        }
+
+        const seriesMap: Record<string, PaperSession> = {
+          march: 'feb_mar',
+          june: 'may_jun',
+          november: 'oct_nov',
+        }
+        const seen = new Set<string>()
+        for (const row of cfRows) {
+          const examSeries = seriesMap[row.carried_exam_series]
+          const maximumMark = maxByTokenId.get(row.token_id)
+          if (!examSeries || !maximumMark) continue
+          const key = `${examSeries}:${row.carried_exam_year}:${maximumMark}`
+          if (!seen.has(key)) {
+            seen.add(key)
+            eligibleCarryForwardSittings.push({
+              examSeries,
+              examYear: Number(row.carried_exam_year),
+              maximumMark,
+            })
+          }
+        }
+      }
+    }
+  }
+
   if (!chapters.length) {
     return {
       subject: subject as Subject,
@@ -379,6 +455,7 @@ export const getSubjectDetail = cache(async (
       groups: [],
       paperSelections,
       stageResults,
+      eligibleCarryForwardSittings,
       totalChapters: 0,
       completedChapters: 0,
       inProgressChapters: 0,
@@ -522,6 +599,7 @@ export const getSubjectDetail = cache(async (
     groups,
     paperSelections,
     stageResults,
+    eligibleCarryForwardSittings,
     totalChapters,
     completedChapters,
     inProgressChapters,

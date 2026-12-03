@@ -295,7 +295,7 @@ export default function TargetGradePlannerSummary({
               ) : (
                 <span style={{ fontSize: '1.125rem', color: 'var(--text-muted)', fontWeight: 500 }}>
                   {isStagedA2Planning
-                    ? 'Awaiting verified AS mark'
+                    ? 'Awaiting recorded AS mark'
                     : !summary.isOptionResolved
                     ? 'Option code unresolved'
                     : summary.officialCombinedTarget === null
@@ -370,7 +370,7 @@ export default function TargetGradePlannerSummary({
               {rollingPredictedGrade ?? (
                 <span style={{ fontSize: '1rem', color: 'var(--text-muted)', fontWeight: 500 }}>
                   {isStagedA2Planning
-                    ? 'Awaiting verified AS mark'
+                    ? 'Awaiting recorded AS mark'
                     : !summary.isOptionResolved
                     ? 'Option code unresolved'
                     : summary.officialCombinedTarget === null
@@ -386,7 +386,7 @@ export default function TargetGradePlannerSummary({
             ) : rollingPredictedGrade ? (
               <span>Based on weighted paper baselines across logged sittings</span>
             ) : isStagedA2Planning ? (
-              <span>Predictions for staged routes require verified AS performance evidence</span>
+              <span>Predictions for staged routes require a recorded actual AS result</span>
             ) : !summary.isOptionResolved ? (
               <span>Select paper variants to enable combination prediction</span>
             ) : (
@@ -459,7 +459,7 @@ export default function TargetGradePlannerSummary({
               }}
             >
               {stagedBreakdown.kind === 'verified_official'
-                ? 'Verified Weighted AS Mark'
+                ? 'User-Recorded Weighted AS Mark'
                 : 'Atlas Estimate (Provisional AS Benchmark)'}
             </span>
           </div>
@@ -475,7 +475,7 @@ export default function TargetGradePlannerSummary({
             <div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                 {stagedBreakdown.kind === 'verified_official'
-                  ? 'Verified Weighted AS Contribution:'
+                  ? 'Recorded Weighted AS Contribution:'
                   : 'Estimated AS Contribution:'}
               </div>
               <div style={{ fontSize: '1.125rem', fontWeight: 700, color: 'var(--text-primary)' }}>

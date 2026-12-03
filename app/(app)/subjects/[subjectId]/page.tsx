@@ -64,6 +64,7 @@ export default async function SubjectDetailPage({
     groups,
     paperSelections,
     stageResults,
+    eligibleCarryForwardSittings,
     totalChapters,
     completedChapters,
     inProgressChapters,
@@ -193,6 +194,7 @@ export default async function SubjectDetailPage({
             a2Readiness={a2_readiness}
             paperSelections={paperSelections}
             stageResults={stageResults}
+            eligibleCarryForwardSittings={eligibleCarryForwardSittings}
           />
         </div>
       </div>
