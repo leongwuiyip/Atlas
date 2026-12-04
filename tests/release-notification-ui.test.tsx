@@ -72,13 +72,17 @@ describe('Release Notification UI Component', () => {
     expect(title).toBeDefined()
     expect(title.textContent).toBe('Target-Grade Marks Planner')
 
-    // 6. Verify all five exact highlights
+    // 6. Verify all expected highlights
     const expectedHighlights = [
       'Paper-by-paper target marks derived from verified official Cambridge threshold and weighting evidence.',
       'Exact-variant targets for known papers, alongside clearly disclosed Atlas variant estimates.',
       'Full-paper performance comparisons, recency-weighted planning, safety margins, and staged A* contribution handling.',
       'Fail-closed reliability: unavailable routes, unweighted combinations, or missing threshold data fail safe without guessing.',
       'Predicted grades isolate verified full-paper attempts and strictly exclude standalone question practice.',
+      'Manual A2 Preview actual-AS result recording, editing, and explicit preview exit workflow.',
+      'Fixed official Score Maximum for matched carry-forward sittings.',
+      'Combined-mark and rolling-grade estimates derived from user-recorded carried AS results.',
+      'Full-paper logger support for variants 1–9, including Zone 5 component codes 35 and 65.',
     ]
 
     for (const highlight of expectedHighlights) {
