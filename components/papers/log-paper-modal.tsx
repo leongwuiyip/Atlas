@@ -720,9 +720,9 @@ export function LogPaperModal({
             {/* Variant / Year */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
-                <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Variant</label>
-                <select className="input" value={variant} onChange={e => setVariant(parseInt(e.target.value))} style={{ width: '100%' }}>
-                  {[1,2,3].map(n => <option key={n} value={n}>Variant {n}</option>)}
+                <label htmlFor="log-paper-variant" style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Variant</label>
+                <select id="log-paper-variant" className="input" value={variant} onChange={e => setVariant(parseInt(e.target.value))} style={{ width: '100%' }}>
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => <option key={n} value={n}>Variant {n}</option>)}
                 </select>
               </div>
               <div>

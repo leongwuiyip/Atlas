@@ -1,0 +1,156 @@
+import React from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { LogPaperModal } from '@/components/papers/log-paper-modal'
+
+const { logPaper, updatePaper, client } = vi.hoisted(() => {
+  const rows: Record<string, unknown[]> = {
+    user_subjects: [
+      {
+        id: 'enrollment',
+        subject_id: 'subject-9709',
+        current_stage: 'a2',
+        study_route: 'staged',
+        subjects: { id: 'subject-9709', name: 'Mathematics', code: '9709' },
+      },
+    ],
+    subject_papers: [
+      { id: 'sp-1', name: 'Pure Mathematics 1', paper_number: 1, default_stage: 'as' },
+      { id: 'sp-3', name: 'Pure Mathematics 3', paper_number: 3, default_stage: 'a2' },
+      { id: 'sp-5', name: 'Probability & Statistics 1', paper_number: 5, default_stage: 'as' },
+      { id: 'sp-6', name: 'Probability & Statistics 2', paper_number: 6, default_stage: 'a2' },
+    ],
+    subject_paper_selections: [
+      { subject_paper_id: 'sp-1', paper_number: 1, stage: 'as' },
+      { subject_paper_id: 'sp-5', paper_number: 5, stage: 'as' },
+      { subject_paper_id: 'sp-3', paper_number: 3, stage: 'a2' },
+      { subject_paper_id: 'sp-6', paper_number: 6, stage: 'a2' },
+    ],
+    chapters: [],
+    chapter_papers: [],
+    paper_question_attempts: [
+      { question_number: '1', chapter_id: null, marks_obtained: 40, marks_available: 50 },
+    ],
+  }
+
+  const client = {
+    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'user' } } }) },
+    from: (table: string) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        order: () => query,
+        then: (resolve: (value: { data: unknown[] }) => unknown) =>
+          Promise.resolve({ data: rows[table] ?? [] }).then(resolve),
+      }
+      return query
+    },
+  }
+
+  return { logPaper: vi.fn(), updatePaper: vi.fn(), client }
+})
+
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => client }))
+vi.mock('@/lib/actions/papers', () => ({ logPaper, updatePaper }))
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+async function waitForStep1Ready() {
+  const next = await screen.findByRole('button', { name: 'Next → Add Questions' })
+  await waitFor(() => expect((next as HTMLButtonElement).disabled).toBe(false))
+  return next
+}
+
+describe('LogPaperModal variant selector', () => {
+  it('exposes variants 1-9 via an accessible Variant label', async () => {
+    render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
+    await waitForStep1Ready()
+
+    const variantSelect = screen.getByLabelText('Variant') as HTMLSelectElement
+    const optionValues = Array.from(variantSelect.options).map(option => option.value)
+    expect(optionValues).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
+  })
+
+  it('submits paperNumber 3 and variant 5 for Paper 3 Variant 5', async () => {
+    logPaper.mockResolvedValue({ error: null })
+    render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
+    const next = await waitForStep1Ready()
+
+    const paperSelect = screen
+      .getAllByRole('combobox')
+      .find(el => Array.from((el as HTMLSelectElement).options).some(o => o.value === 'sp-3')) as HTMLSelectElement
+    fireEvent.change(paperSelect, { target: { value: 'sp-3' } })
+
+    const variantSelect = screen.getByLabelText('Variant') as HTMLSelectElement
+    fireEvent.change(variantSelect, { target: { value: '5' } })
+
+    expect(screen.getByText(/9709\/35\//)).toBeTruthy()
+
+    fireEvent.click(next)
+    fireEvent.click(screen.getByRole('button', { name: 'Save Paper' }))
+
+    await waitFor(() => expect(logPaper).toHaveBeenCalledTimes(1))
+    expect(logPaper.mock.calls[0][0]).toMatchObject({
+      paperNumber: 3,
+      variant: 5,
+    })
+  })
+
+  it('preserves variant 5 when editing Paper 6 Variant 5', async () => {
+    updatePaper.mockResolvedValue({ error: null })
+    render(
+      <LogPaperModal
+        timeZone="UTC"
+        existingPaperId="attempt-65"
+        existingPaper={{
+          subjectId: 'subject-9709',
+          subjectPaperId: 'sp-6',
+          year: 2025,
+          session: 'may_jun',
+          paperNumber: 6,
+          variant: 5,
+          stage: 'a2',
+          attemptedAt: '2025-06-01',
+        }}
+        onClose={vi.fn()}
+      />
+    )
+    const next = await waitForStep1Ready()
+
+    const variantSelect = screen.getByLabelText('Variant') as HTMLSelectElement
+    expect(variantSelect.value).toBe('5')
+    expect(screen.getByText(/9709\/65\//)).toBeTruthy()
+
+    fireEvent.click(next)
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => expect(updatePaper).toHaveBeenCalledTimes(1))
+    expect(updatePaper.mock.calls[0][0]).toBe('attempt-65')
+    expect(updatePaper.mock.calls[0][1]).toMatchObject({
+      paperNumber: 6,
+      variant: 5,
+    })
+  })
+
+  it('continues supporting existing variants 1-3', async () => {
+    logPaper.mockResolvedValue({ error: null })
+    render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
+    const next = await waitForStep1Ready()
+
+    const variantSelect = screen.getByLabelText('Variant') as HTMLSelectElement
+    fireEvent.change(variantSelect, { target: { value: '2' } })
+    expect(variantSelect.value).toBe('2')
+
+    fireEvent.click(next)
+    fireEvent.click(screen.getByRole('button', { name: 'Save Paper' }))
+
+    await waitFor(() => expect(logPaper).toHaveBeenCalledTimes(1))
+    expect(logPaper.mock.calls[0][0]).toMatchObject({
+      paperNumber: 1,
+      variant: 2,
+    })
+  })
+})
