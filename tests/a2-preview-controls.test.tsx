@@ -375,6 +375,84 @@ describe('A2 Preview Result & Exit Controls', () => {
       expect((screen.getByLabelText(/Score Obtained/i) as HTMLInputElement).value).toBe('91')
       expect((screen.getByLabelText(/Exam Year/i) as HTMLInputElement).value).toBe('2024')
     })
+
+    it.each([
+      { label: 'Mathematics 9709', code: '9709', max: 125 },
+      { label: 'Further Mathematics 9231', code: '9231', max: 125 },
+      { label: 'Chemistry 9701', code: '9701', max: 130 },
+      { label: 'Physics 9702', code: '9702', max: 130 },
+      { label: 'Computer Science 9618', code: '9618', max: 150 },
+    ])('auto-fills and locks published carry-forward maximum ($max) for $label and unlocks when unchecked', ({ code, max }) => {
+      render(
+        <StageReadinessPanel
+          enrollment={makeEnrollment()}
+          subject={{ ...SUBJECT, code }}
+          asReadiness={70}
+          a2Readiness={20}
+          stageResults={[]}
+          eligibleCarryForwardSittings={[
+            { examSeries: 'may_jun', examYear: 2025, maximumMark: max },
+            { examSeries: 'oct_nov', examYear: 2025, maximumMark: max + 5 },
+          ]}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: /Record actual AS result/i }))
+
+      const maxInput = screen.getByLabelText(/Score Maximum/i) as HTMLInputElement
+      const yearInput = screen.getByLabelText(/Exam Year/i) as HTMLInputElement
+      const seriesSelect = screen.getByLabelText(/Exam Series/i) as HTMLSelectElement
+      const cfCheckbox = screen.getByLabelText(/Carry forward this AS mark to A2/i) as HTMLInputElement
+
+      // Unmatched initial year (2026) -> editable, default 100, no dangling aria-describedby
+      expect(maxInput.readOnly).toBe(false)
+      expect(maxInput.getAttribute('aria-describedby')).toBeNull()
+      expect(maxInput.value).toBe('100')
+
+      // Change to matched sitting (May / June 2025) and toggle carry-forward ON -> auto-fills and locks
+      fireEvent.change(yearInput, { target: { value: '2025' } })
+      fireEvent.click(cfCheckbox)
+      expect(cfCheckbox.checked).toBe(true)
+      expect(maxInput.value).toBe(String(max))
+      expect(maxInput.readOnly).toBe(true)
+      expect(maxInput.getAttribute('aria-readonly')).toBe('true')
+      expect(maxInput.getAttribute('aria-describedby')).toBe('as-score-maximum-hint')
+      const hintEl = document.getElementById('as-score-maximum-hint')
+      expect(hintEl?.textContent).toMatch(new RegExp(`Fixed to published carry-forward maximum \\(${max} marks\\)`, 'i'))
+
+      // Switch to another eligible sitting (Oct / Nov 2025) -> updates locked maximum
+      fireEvent.change(seriesSelect, { target: { value: 'oct_nov' } })
+      expect(maxInput.value).toBe(String(max + 5))
+      expect(maxInput.readOnly).toBe(true)
+      expect(maxInput.getAttribute('aria-describedby')).toBe('as-score-maximum-hint')
+
+      // Toggle carry-forward OFF -> restores editing and removes aria-describedby
+      fireEvent.click(cfCheckbox)
+      expect(cfCheckbox.checked).toBe(false)
+      expect(maxInput.readOnly).toBe(false)
+      expect(maxInput.getAttribute('aria-describedby')).toBeNull()
+      expect(document.getElementById('as-score-maximum-hint')).toBeNull()
+      fireEvent.change(maxInput, { target: { value: '111' } })
+      expect(maxInput.value).toBe('111')
+    })
+
+    it('opens Edit actual AS result with locked published maximum for a valid carried sitting', () => {
+      render(
+        <StageReadinessPanel
+          enrollment={makeEnrollment()}
+          subject={SUBJECT}
+          asReadiness={70}
+          a2Readiness={20}
+          stageResults={[makeResult({ score_obtained: 96, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: true })]}
+          eligibleCarryForwardSittings={[{ examSeries: 'may_jun', examYear: 2025, maximumMark: 125 }]}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: /Edit actual AS result/i }))
+      const maxInput = screen.getByLabelText(/Score Maximum/i) as HTMLInputElement
+      expect(maxInput.value).toBe('125')
+      expect(maxInput.readOnly).toBe(true)
+    })
   })
 
   describe('ExitA2PreviewDialog interactions and failure preservation', () => {

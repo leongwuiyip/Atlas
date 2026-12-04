@@ -294,7 +294,7 @@ export default function TargetGradePlannerSummary({
                 </>
               ) : (
                 <span style={{ fontSize: '1.125rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                  {isStagedA2Planning
+                  {isStagedA2Planning && stagedBreakdown?.kind !== 'verified_official'
                     ? 'Awaiting recorded AS mark'
                     : !summary.isOptionResolved
                     ? 'Option code unresolved'
@@ -319,10 +319,12 @@ export default function TargetGradePlannerSummary({
               )
             ) : (
               summary.estimatedCombinedUnavailableReason ??
-              (isStagedA2Planning
-                ? 'Official AS mark required for staged route combined total'
+              (isStagedA2Planning && stagedBreakdown?.kind !== 'verified_official'
+                ? 'Record a matching actual AS carry-forward result to calculate combined totals.'
                 : !summary.isOptionResolved
                 ? 'Select paper variants to resolve official combination'
+                : isStagedA2Planning
+                ? 'Log attempts for all required A2 papers to calculate combined mark.'
                 : 'Log attempts for all papers to calculate')
             )}
           </div>
@@ -369,7 +371,7 @@ export default function TargetGradePlannerSummary({
             <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               {rollingPredictedGrade ?? (
                 <span style={{ fontSize: '1rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                  {isStagedA2Planning
+                  {isStagedA2Planning && stagedBreakdown?.kind !== 'verified_official'
                     ? 'Awaiting recorded AS mark'
                     : !summary.isOptionResolved
                     ? 'Option code unresolved'
@@ -385,10 +387,14 @@ export default function TargetGradePlannerSummary({
               <span>Latest complete sitting: <strong>Grade {latestComparableGrade}</strong></span>
             ) : rollingPredictedGrade ? (
               <span>Based on weighted paper baselines across logged sittings</span>
-            ) : isStagedA2Planning ? (
+            ) : isStagedA2Planning && stagedBreakdown?.kind !== 'verified_official' ? (
               <span>Predictions for staged routes require a recorded actual AS result</span>
             ) : !summary.isOptionResolved ? (
               <span>Select paper variants to enable combination prediction</span>
+            ) : isStagedA2Planning && estimatedCombinedMark === null ? (
+              <span>Log attempts for all required A2 papers to calculate rolling grade</span>
+            ) : isStagedA2Planning ? (
+              <span>Log at least 2 comparable attempts for each A2 paper to calculate rolling grade</span>
             ) : (
               <span>No complete historical sitting logged (all papers in one exam series)</span>
             )}

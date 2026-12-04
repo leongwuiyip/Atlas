@@ -740,6 +740,197 @@ describe('Staged Planner A* through E across all 8 routes and 5 subjects', () =>
     expect(forgedRes.status).toBe('available')
     if (forgedRes.status === 'available') {
       expect(forgedRes.summary.stagedBreakdown?.kind).toBe('estimated_halfway')
+      expect(forgedRes.summary.estimatedCombinedMark).toBeNull()
+      expect(forgedRes.summary.marksStillNeeded).toBeNull()
+      expect(forgedRes.summary.rollingPredictedGrade).toBeNull()
+      expect(forgedRes.summary.estimatedCombinedUnavailableReason).toContain('Record a matching actual AS carry-forward result')
+    }
+  })
+
+  it('computes staged A2 estimatedCombinedMark, marksStillNeeded, and rollingPredictedGrade when matching carried actual AS and A2 baselines exist', async () => {
+    const AS_MAX_BY_SUBJECT: Record<StagedRouteSpec['subjectCode'], number> = {
+      '9709': 125,
+      '9231': 125,
+      '9701': 130,
+      '9702': 130,
+      '9618': 150,
+    }
+    // Independently derived from June 2026 official thresholds for each route's combined mark:
+    // - 9709 (35,55,82): 105 + 64 + 43 = 212 (A=205, A*=227) -> 'A'
+    // - 9701 (44,54,62): 110 + 85 + 26 = 221 (A*=207) -> 'A*'
+    // - 9618 (33,43,89): 130 + 64 + 64 = 258 (A*=251) -> 'A*'
+    const EXPECTED_ROLLING_GRADE_BY_SUBJECT: Partial<Record<StagedRouteSpec['subjectCode'], string>> = {
+      '9709': 'A',
+      '9701': 'A*',
+      '9618': 'A*',
+    }
+    // Exercise across representative staged routes and maxima (9709=125, 9701=130, 9618=150)
+    const representativeIndices = [0, 5, 7]
+    for (const idx of representativeIndices) {
+      const spec = STAGED_ROUTES[idx]
+      const asMax = AS_MAX_BY_SUBJECT[spec.subjectCode]
+      const selectedVariants: Record<string, string> = {}
+      for (const p of spec.a2PaperNums) {
+        selectedVariants[uuidv5Oid(`sp-${spec.subjectCode}-${p}`)] = spec.exactVariants[p]
+      }
+      const juneCfToken = spec.juneKey.split(',').at(-1)!
+      const enrollmentId = `us-${spec.subjectCode}-${spec.routeKey}`
+      const subjId = uuidv5Oid(`subj-${spec.subjectCode}`)
+
+      // 1. Matching carried actual AS + NO A2 papers -> combined mark null with A2 baseline reason
+      setupMockForStagedRoute(spec, 'A', {
+        stageResults: [
+          {
+            id: `ssr-missing-a2-${spec.subjectCode}`,
+            user_subject_id: enrollmentId,
+            stage: 'as',
+            result_type: 'actual',
+            score_obtained: asMax - 20,
+            score_maximum: asMax,
+            exam_series: 'may_jun',
+            exam_year: 2025,
+            carry_forward: true,
+          },
+        ],
+        pastPapers: [],
+      })
+      const noA2Res = await getTargetGradePlan(subjId, {
+        selectedVariants,
+        selectedCarryForwardToken: juneCfToken,
+      })
+      expect(noA2Res.status).toBe('available')
+      let maxByPaper: Record<number, number> = {}
+      if (noA2Res.status === 'available') {
+        expect(noA2Res.summary.stagedBreakdown?.kind).toBe('verified_official')
+        expect(noA2Res.summary.estimatedCombinedMark).toBeNull()
+        expect(noA2Res.summary.rollingPredictedGrade).toBeNull()
+        expect(noA2Res.summary.estimatedCombinedUnavailableReason).toBe(
+          'Log attempts for all required A2 papers to calculate combined mark.'
+        )
+        maxByPaper = Object.fromEntries(
+          noA2Res.paperPlans.map((pp) => [pp.componentPaperNumber, pp.rawMaximumMark ?? 75])
+        )
+      }
+
+      // 2. Matching carried actual AS + 1 attempt per A2 paper (insufficient sample < 2) -> combined mark computed, rolling grade null
+      const singleAttempts = spec.a2PaperNums.map((p, i) => {
+        const paperMax = maxByPaper[p] ?? 75
+        return {
+          id: `pp-1-${spec.subjectCode}-${p}`,
+          subject_id: subjId,
+          subject_paper_id: uuidv5Oid(`sp-${spec.subjectCode}-${p}`),
+          paper_number: Number(spec.exactVariants[p]),
+          year: 2024,
+          session: 'may_jun',
+          stage: 'a2',
+          attempted_at: `2026-10-0${i + 1}`,
+          created_at: `2026-10-0${i + 1}T00:00:00Z`,
+          score_raw: Math.round(paperMax * 0.7),
+          score_max: paperMax,
+        }
+      })
+      setupMockForStagedRoute(spec, 'A', {
+        stageResults: [
+          {
+            id: `ssr-single-a2-${spec.subjectCode}`,
+            user_subject_id: enrollmentId,
+            stage: 'as',
+            result_type: 'actual',
+            score_obtained: asMax - 20,
+            score_maximum: asMax,
+            exam_series: 'may_jun',
+            exam_year: 2025,
+            carry_forward: true,
+          },
+        ],
+        pastPapers: singleAttempts,
+      })
+      const singleRes = await getTargetGradePlan(subjId, {
+        selectedVariants,
+        selectedCarryForwardToken: juneCfToken,
+      })
+      expect(singleRes.status).toBe('available')
+      if (singleRes.status === 'available') {
+        expect(singleRes.summary.estimatedCombinedMark).not.toBeNull()
+        expect(singleRes.summary.marksStillNeeded).not.toBeNull()
+        expect(singleRes.summary.rollingPredictedGrade).toBeNull()
+      }
+
+      // 3. Matching carried actual AS + >= 2 attempts per A2 paper -> both combined mark (no double counting) and rolling grade computed
+      const twoAttempts = spec.a2PaperNums.flatMap((p, i) => {
+        const paperMax = maxByPaper[p] ?? 75
+        const raw = Math.round(paperMax * 0.85)
+        const variantNum = Number(spec.exactVariants[p])
+        return [
+          {
+            id: `pp-a-${spec.subjectCode}-${p}`,
+            subject_id: subjId,
+            subject_paper_id: uuidv5Oid(`sp-${spec.subjectCode}-${p}`),
+            paper_number: variantNum,
+            year: 2024,
+            session: 'may_jun',
+            stage: 'a2',
+            attempted_at: `2026-10-0${i + 1}`,
+            created_at: `2026-10-0${i + 1}T00:00:00Z`,
+            score_raw: raw,
+            score_max: paperMax,
+          },
+          {
+            id: `pp-b-${spec.subjectCode}-${p}`,
+            subject_id: subjId,
+            subject_paper_id: uuidv5Oid(`sp-${spec.subjectCode}-${p}`),
+            paper_number: variantNum,
+            year: 2024,
+            session: 'oct_nov',
+            stage: 'a2',
+            attempted_at: `2026-10-1${i + 1}`,
+            created_at: `2026-10-1${i + 1}T00:00:00Z`,
+            score_raw: raw,
+            score_max: paperMax,
+          },
+        ]
+      })
+      setupMockForStagedRoute(spec, 'A', {
+        stageResults: [
+          {
+            id: `ssr-two-a2-${spec.subjectCode}`,
+            user_subject_id: enrollmentId,
+            stage: 'as',
+            result_type: 'actual',
+            score_obtained: asMax - 20,
+            score_maximum: asMax,
+            exam_series: 'may_jun',
+            exam_year: 2025,
+            carry_forward: true,
+          },
+        ],
+        pastPapers: twoAttempts,
+      })
+      const fullRes = await getTargetGradePlan(subjId, {
+        selectedVariants,
+        selectedCarryForwardToken: juneCfToken,
+      })
+      expect(fullRes.status).toBe('available')
+      if (fullRes.status === 'available') {
+        expect(fullRes.summary.stagedBreakdown?.kind).toBe('verified_official')
+        // Verify AS contribution is included exactly once: total = AS_weighted + sum(A2_weighted_baselines)
+        const expectedA2WeightedSum = fullRes.paperPlans.reduce(
+          (sum, pp) => sum + (pp.evidence.recencyWeightedBaseline ?? 0) * (pp.officialWeightingFactor ?? 0),
+          0
+        )
+        const asWeighted =
+          fullRes.summary.stagedBreakdown?.kind === 'verified_official'
+            ? fullRes.summary.stagedBreakdown.officialWeightedAsContribution
+            : 0
+        const expectedCombined = Math.round((asWeighted + expectedA2WeightedSum) * 10) / 10
+        expect(fullRes.summary.estimatedCombinedMark).toBe(expectedCombined)
+        expect(fullRes.summary.marksStillNeeded).toBe(
+          Math.max(0, Math.round((fullRes.summary.officialCombinedTarget! - expectedCombined) * 10) / 10)
+        )
+        expect(fullRes.summary.rollingPredictedGrade).toBe(
+          EXPECTED_ROLLING_GRADE_BY_SUBJECT[spec.subjectCode]
+        )
+      }
     }
   })
 

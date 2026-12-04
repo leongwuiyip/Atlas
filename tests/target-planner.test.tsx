@@ -1981,6 +1981,74 @@ describe('Milestone 5: Target-Grade Marks Planner', () => {
     ).toBeTruthy()
   })
 
+  it('shows A2 baseline and sample guidance (not Awaiting recorded AS mark) when recorded AS mark exists', () => {
+    const baseVerifiedSummary: SubjectLevelPlanSummary = {
+      subjectId: 'sub-1',
+      subjectName: 'Mathematics',
+      subjectCode: '9709',
+      colorHex: '#3b82f6',
+      studyRoute: 'staged',
+      currentStage: 'a2',
+      targetGrade: 'A*',
+      officialCombinedTarget: weightedMark(226),
+      combinedMaximumMark: weightedMark(250),
+      estimatedCombinedMark: null,
+      marksStillNeeded: null,
+      latestComparableGrade: null,
+      rollingPredictedGrade: null,
+      stagedBreakdown: {
+        kind: 'verified_official',
+        officialWeightedAsContribution: weightedMark(90),
+        remainingA2Required: weightedMark(136),
+        a2MaximumWeightedMark: weightedMark(125),
+        isMathematicallyPossible: false,
+      },
+      provenance: {
+        publicationId: 'pub-2026',
+        examYear: 2026,
+        examSeries: 'june',
+        officialIndexUrl: 'https://example.com',
+        officialPdfUrl: 'https://example.com/pdf',
+        officialPublishedOn: '2026-06-20',
+        publishedAt: '2026-06-20T00:00:00Z',
+        isFallback: false,
+        intendedYear: 2026,
+        intendedSeries: 'june',
+      },
+      perPaperAllocationEligible: true,
+      safetyMargin: { type: 'none' },
+      adjustedCombinedTarget: weightedMark(226),
+      resolvedOptionCode: 'EC',
+      isOptionResolved: true,
+      estimatedCombinedUnavailableReason:
+        'Log attempts for all required A2 papers to calculate combined mark.',
+    }
+
+    const { container, rerender } = render(
+      <TargetGradePlannerSummary summary={baseVerifiedSummary} onSelectSafetyMargin={vi.fn()} />
+    )
+
+    expect(within(container).queryByText('Awaiting recorded AS mark')).toBeNull()
+    expect(within(container).getByText('Incomplete coverage')).toBeTruthy()
+    expect(within(container).getByText('Log attempts for all required A2 papers to calculate combined mark.')).toBeTruthy()
+    expect(within(container).getByText('Log attempts for all required A2 papers to calculate rolling grade')).toBeTruthy()
+
+    rerender(
+      <TargetGradePlannerSummary
+        summary={{
+          ...baseVerifiedSummary,
+          estimatedCombinedMark: weightedMark(185),
+          marksStillNeeded: weightedMark(41),
+          estimatedCombinedUnavailableReason: undefined,
+        }}
+        onSelectSafetyMargin={vi.fn()}
+      />
+    )
+    expect(within(container).getByText('185')).toBeTruthy()
+    expect(within(container).getByText('Insufficient sample')).toBeTruthy()
+    expect(within(container).getByText('Log at least 2 comparable attempts for each A2 paper to calculate rolling grade')).toBeTruthy()
+  })
+
   it('labels a staged AS-phase plan as AS targets without requesting a verified carry-forward mark', () => {
     const stagedAsPhaseSummary: SubjectLevelPlanSummary = {
       subjectId: 'sub-1',

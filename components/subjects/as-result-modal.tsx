@@ -42,33 +42,70 @@ export default function AsResultModal({
   const router = useRouter()
   const isEditing = Boolean(editingResult)
 
+  const findMatchingSitting = (series: PaperSession, yearStr: string) => {
+    const yr = Number(yearStr)
+    if (yearStr.trim() === '' || !Number.isInteger(yr)) return null
+    return (
+      eligibleCarryForwardSittings.find(
+        (s) => s.examSeries === series && s.examYear === yr
+      ) ?? null
+    )
+  }
+
+  const initialSeries: PaperSession = editingResult?.exam_series ?? 'may_jun'
+  const initialYear = String(editingResult?.exam_year ?? new Date().getFullYear())
+  const initialCarryForward = editingResult?.carry_forward ?? false
+  const initialMatchedSitting = initialCarryForward
+    ? findMatchingSitting(initialSeries, initialYear)
+    : null
+
   const [scoreObtained, setScoreObtained] = useState<string>(
     editingResult ? String(editingResult.score_obtained) : ''
   )
   const [scoreMaximum, setScoreMaximum] = useState<string>(
-    editingResult ? String(editingResult.score_maximum) : '100'
+    initialMatchedSitting
+      ? String(initialMatchedSitting.maximumMark)
+      : editingResult
+      ? String(editingResult.score_maximum)
+      : '100'
   )
-  const [examSeries, setExamSeries] = useState<PaperSession>(
-    editingResult?.exam_series ?? 'may_jun'
-  )
-  const [examYear, setExamYear] = useState<string>(
-    String(editingResult?.exam_year ?? new Date().getFullYear())
-  )
-  const [carryForward, setCarryForward] = useState<boolean>(
-    editingResult?.carry_forward ?? false
-  )
+  const [examSeries, setExamSeries] = useState<PaperSession>(initialSeries)
+  const [examYear, setExamYear] = useState<string>(initialYear)
+  const [carryForward, setCarryForward] = useState<boolean>(initialCarryForward)
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
 
-  const parsedYear = Number(examYear)
+  const matchingSitting = findMatchingSitting(examSeries, examYear)
+  const isMaximumLocked = carryForward && matchingSitting !== null
   const parsedMax = Number(scoreMaximum)
-  const matchingSitting = eligibleCarryForwardSittings.find(
-    (s) => s.examSeries === examSeries && Number.isInteger(parsedYear) && s.examYear === parsedYear
-  ) ?? null
   const isCarryForwardEligible =
     Boolean(matchingSitting) &&
     Number.isInteger(parsedMax) &&
     parsedMax === matchingSitting?.maximumMark
+
+  const handleExamSeriesChange = (nextSeries: PaperSession) => {
+    setExamSeries(nextSeries)
+    if (carryForward) {
+      const matched = findMatchingSitting(nextSeries, examYear)
+      if (matched) setScoreMaximum(String(matched.maximumMark))
+    }
+  }
+
+  const handleExamYearChange = (nextYear: string) => {
+    setExamYear(nextYear)
+    if (carryForward) {
+      const matched = findMatchingSitting(examSeries, nextYear)
+      if (matched) setScoreMaximum(String(matched.maximumMark))
+    }
+  }
+
+  const handleCarryForwardChange = (nextChecked: boolean) => {
+    setCarryForward(nextChecked)
+    if (nextChecked) {
+      const matched = findMatchingSitting(examSeries, examYear)
+      if (matched) setScoreMaximum(String(matched.maximumMark))
+    }
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -254,7 +291,12 @@ export default function AsResultModal({
                 max={32767}
                 step={1}
                 value={scoreMaximum}
-                onChange={(e) => setScoreMaximum(e.target.value)}
+                onChange={(e) => {
+                  if (!isMaximumLocked) setScoreMaximum(e.target.value)
+                }}
+                readOnly={isMaximumLocked}
+                aria-readonly={isMaximumLocked}
+                aria-describedby={isMaximumLocked && matchingSitting ? 'as-score-maximum-hint' : undefined}
                 placeholder="e.g. 125"
                 disabled={isPending}
                 style={{
@@ -264,10 +306,19 @@ export default function AsResultModal({
                   borderRadius: 'var(--radius-sm)',
                   background: 'var(--bg-elevated)',
                   border: '1px solid var(--border-subtle)',
-                  color: 'var(--text-primary)',
+                  color: isMaximumLocked ? 'var(--text-secondary)' : 'var(--text-primary)',
+                  opacity: isMaximumLocked ? 0.85 : 1,
                   fontSize: '0.875rem',
                 }}
               />
+              {isMaximumLocked && matchingSitting && (
+                <p
+                  id="as-score-maximum-hint"
+                  style={{ margin: '4px 0 0', fontSize: '0.72rem', color: 'var(--text-muted)' }}
+                >
+                  Fixed to published carry-forward maximum ({matchingSitting.maximumMark} marks).
+                </p>
+              )}
             </div>
           </div>
 
@@ -282,7 +333,7 @@ export default function AsResultModal({
               <select
                 id="as-exam-series"
                 value={examSeries}
-                onChange={(e) => setExamSeries(e.target.value as PaperSession)}
+                onChange={(e) => handleExamSeriesChange(e.target.value as PaperSession)}
                 disabled={isPending}
                 style={{
                   width: '100%',
@@ -315,7 +366,7 @@ export default function AsResultModal({
                 max={2100}
                 step={1}
                 value={examYear}
-                onChange={(e) => setExamYear(e.target.value)}
+                onChange={(e) => handleExamYearChange(e.target.value)}
                 disabled={isPending}
                 style={{
                   width: '100%',
@@ -348,7 +399,7 @@ export default function AsResultModal({
                 id="as-carry-forward"
                 type="checkbox"
                 checked={carryForward}
-                onChange={(e) => setCarryForward(e.target.checked)}
+                onChange={(e) => handleCarryForwardChange(e.target.checked)}
                 disabled={isPending}
                 style={{ width: 18, height: 18, flexShrink: 0 }}
               />

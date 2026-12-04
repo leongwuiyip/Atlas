@@ -1610,9 +1610,9 @@ export const getTargetGradePlan = cache(
       let rollingPredictedGrade: string | null = null
       let estimatedCombinedUnavailableReason: string | undefined = undefined
 
-      if (isStagedA2Planning) {
+      if (isStagedA2Planning && stagedBreakdown?.kind !== 'verified_official') {
         estimatedCombinedUnavailableReason =
-          'For staged routes, official AS marks must be verified before calculating combined totals.'
+          'Record a matching actual AS carry-forward result to calculate combined totals.'
       } else if (!resolvedCombination) {
         estimatedCombinedUnavailableReason =
           overallThresholdUnavailableReason ??
@@ -1624,10 +1624,15 @@ export const getTargetGradePlan = cache(
         estimatedCombinedUnavailableReason =
           overallThresholdUnavailableReason ?? 'Official threshold is unavailable.'
       } else if (!hasAllBaselines) {
-        estimatedCombinedUnavailableReason =
-          'Log attempts for all required papers to calculate combined mark.'
+        estimatedCombinedUnavailableReason = isStagedA2Planning
+          ? 'Log attempts for all required A2 papers to calculate combined mark.'
+          : 'Log attempts for all required papers to calculate combined mark.'
       } else {
-        estimatedCombinedMark = weightedMark(Math.round(totalEstimatedCombined * 10) / 10)
+        const combinedBaselineTotal =
+          isStagedA2Planning && stagedBreakdown?.kind === 'verified_official'
+            ? stagedBreakdown.officialWeightedAsContribution + totalEstimatedCombined
+            : totalEstimatedCombined
+        estimatedCombinedMark = weightedMark(Math.round(combinedBaselineTotal * 10) / 10)
         marksStillNeeded =
           officialCombinedTarget !== null
             ? weightedMark(
