@@ -21,6 +21,7 @@ interface Props {
   enrollment: UserSubject
   subject: Subject
   initialPaperSelections?: PaperSelectionInput[]
+  hasActualAsResult?: boolean
 }
 
 const ROUTE_OPTIONS: Array<{
@@ -59,7 +60,12 @@ export default function RouteSetupSheet({
   enrollment,
   subject,
   initialPaperSelections = [],
+  hasActualAsResult = false,
 }: Props) {
+  const isAsOnlyLockedByActualResult =
+    enrollment.study_route === 'staged' &&
+    enrollment.current_stage === 'a2' &&
+    hasActualAsResult
   const router = useRouter()
   const [selectedRoute, setSelectedRoute] = useState<StudyRoute>(
     enrollment.study_route === 'unconfirmed' ? 'staged' : enrollment.study_route
@@ -82,6 +88,7 @@ export default function RouteSetupSheet({
   const [isPending, startTransition] = useTransition()
 
   const handleRouteChange = (route: StudyRoute) => {
+    if (route === 'as_only' && isAsOnlyLockedByActualResult) return
     const prevRoute = selectedRoute
     setSelectedRoute(route)
     const remapped = remapSelectionsOnRouteChange(subject.code, prevRoute, route, paperSelections)
@@ -91,6 +98,10 @@ export default function RouteSetupSheet({
   const handleSave = () => {
     if (selectedRoute === 'unconfirmed') {
       setError('Please choose a valid study route')
+      return
+    }
+    if (selectedRoute === 'as_only' && isAsOnlyLockedByActualResult) {
+      setError('Cannot switch to AS Level Only after an actual AS result has been recorded.')
       return
     }
 
@@ -179,6 +190,7 @@ export default function RouteSetupSheet({
             >
               {ROUTE_OPTIONS.map((opt) => {
                 const isSelected = selectedRoute === opt.id
+                const isOptionDisabled = opt.id === 'as_only' && isAsOnlyLockedByActualResult
                 const Icon = opt.icon
                 return (
                   <label
@@ -191,7 +203,8 @@ export default function RouteSetupSheet({
                       borderRadius: 'var(--radius-md)',
                       border: `1.5px solid ${isSelected ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
                       background: isSelected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                      cursor: 'pointer',
+                      cursor: isOptionDisabled ? 'not-allowed' : 'pointer',
+                      opacity: isOptionDisabled ? 0.6 : 1,
                       transition: 'all 150ms ease',
                       display: 'flex',
                       alignItems: 'flex-start',
@@ -205,6 +218,8 @@ export default function RouteSetupSheet({
                       name="study_route"
                       value={opt.id}
                       checked={isSelected}
+                      disabled={isOptionDisabled}
+                      aria-describedby={isOptionDisabled ? 'route-as-only-locked-hint' : undefined}
                       onChange={() => handleRouteChange(opt.id)}
                       style={{
                         marginTop: 4,
@@ -214,7 +229,7 @@ export default function RouteSetupSheet({
                         minWidth: 18,
                         minHeight: 18,
                         flexShrink: 0,
-                        cursor: 'pointer',
+                        cursor: isOptionDisabled ? 'not-allowed' : 'pointer',
                       }}
                     />
                     <div
@@ -251,6 +266,14 @@ export default function RouteSetupSheet({
                 )
               })}
             </div>
+            {isAsOnlyLockedByActualResult && (
+              <p
+                id="route-as-only-locked-hint"
+                style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '2px 0 0', lineHeight: 1.45 }}
+              >
+                AS Level Only is disabled because an actual AS result has been recorded for this A2 enrollment.
+              </p>
+            )}
           </div>
 
           {/* Official paper configuration */}

@@ -109,14 +109,14 @@ describe('SubjectDetailPage view navigation (?view=chapters | ?view=planner)', (
     expect(resolveSubjectDetailView('planner')).toBe('planner')
   })
 
-  it('defaults to Chapters view without calling getTargetGradePlan or rendering planner', async () => {
+  it('defaults to Chapters view and loads Overall Projection without rendering planner', async () => {
     const ui = await SubjectDetailPage({
       params: Promise.resolve({ subjectId: 'subj-9709' }),
       searchParams: Promise.resolve({}),
     })
     render(ui)
 
-    expect(mockGetTargetGradePlan).not.toHaveBeenCalled()
+    expect(mockGetTargetGradePlan).toHaveBeenCalledWith('subj-9709')
     expect(screen.getByTestId('chapter-groups')).toBeTruthy()
     expect(screen.queryByTestId('target-grade-planner')).toBeNull()
 
@@ -128,14 +128,14 @@ describe('SubjectDetailPage view navigation (?view=chapters | ?view=planner)', (
     expect(plannerLink.getAttribute('href')).toBe('/subjects/subj-9709?view=planner')
   })
 
-  it('falls back to Chapters for invalid ?view=bogus without calling getTargetGradePlan', async () => {
+  it('falls back to Chapters for invalid ?view=bogus and loads Overall Projection without rendering planner', async () => {
     const ui = await SubjectDetailPage({
       params: Promise.resolve({ subjectId: 'subj-9709' }),
       searchParams: Promise.resolve({ view: 'bogus' }),
     })
     render(ui)
 
-    expect(mockGetTargetGradePlan).not.toHaveBeenCalled()
+    expect(mockGetTargetGradePlan).toHaveBeenCalledWith('subj-9709')
     expect(screen.getByTestId('chapter-groups')).toBeTruthy()
     expect(screen.queryByTestId('target-grade-planner')).toBeNull()
   })

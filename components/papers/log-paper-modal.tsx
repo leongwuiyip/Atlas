@@ -686,9 +686,10 @@ export function LogPaperModal({
 
             {/* Paper Selector */}
             <div>
-              <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Paper</label>
+              <label htmlFor="log-paper-select" style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Paper</label>
               {isMVP ? (
                   <select
+                    id="log-paper-select"
                     className="input"
                     value={subjectPaperId || ''}
                     disabled={subjectPapers.length === 0}
@@ -711,7 +712,7 @@ export function LogPaperModal({
                     ))}
                   </select>
                 ) : (
-                  <select className="input" value={paperNumber} onChange={e => setPaperNumber(parseInt(e.target.value))} style={{ width: '100%' }}>
+                  <select id="log-paper-select" className="input" value={paperNumber} onChange={e => setPaperNumber(parseInt(e.target.value))} style={{ width: '100%' }}>
                     {[1,2,3,4,5,6].map(n => <option key={n} value={n}>Paper {n}</option>)}
                   </select>
                 )}

@@ -79,9 +79,7 @@ describe('LogPaperModal variant selector', () => {
     render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
     const next = await waitForStep1Ready()
 
-    const paperSelect = screen
-      .getAllByRole('combobox')
-      .find(el => Array.from((el as HTMLSelectElement).options).some(o => o.value === 'sp-3')) as HTMLSelectElement
+    const paperSelect = screen.getByLabelText('Paper') as HTMLSelectElement
     fireEvent.change(paperSelect, { target: { value: 'sp-3' } })
 
     const variantSelect = screen.getByLabelText('Variant') as HTMLSelectElement
@@ -119,6 +117,9 @@ describe('LogPaperModal variant selector', () => {
       />
     )
     const next = await waitForStep1Ready()
+
+    const paperSelect = screen.getByLabelText('Paper') as HTMLSelectElement
+    expect(paperSelect.value).toBe('sp-6')
 
     const variantSelect = screen.getByLabelText('Variant') as HTMLSelectElement
     expect(variantSelect.value).toBe('5')

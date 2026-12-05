@@ -1,13 +1,15 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Unlock, Settings, Award, AlertCircle, CheckCircle2, RotateCcw, Pencil, Plus } from 'lucide-react'
+import { Unlock, Settings, Award, AlertCircle, CheckCircle2, RotateCcw, Pencil, Plus, Trash2 } from 'lucide-react'
 import ReadinessBar from './readiness-bar'
 import A2TransitionModal from './a2-transition-modal'
 import RouteSetupSheet from './route-setup-sheet'
 import AsResultModal from './as-result-modal'
 import ExitA2PreviewDialog from './exit-a2-preview-dialog'
+import DeleteAsResultDialog from './delete-as-result-dialog'
 import { selectAsStageResults } from '@/lib/subjects/as-result-selection'
+import type { PlannerResult } from '@/lib/planner'
 import type {
   EligibleCarryForwardSitting,
   Subject,
@@ -24,6 +26,90 @@ interface Props {
   paperSelections?: SubjectPaperSelection[]
   stageResults?: SubjectStageResult[]
   eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
+  eligibleCarryForwardSittingsByRoute?: Readonly<Record<string, readonly EligibleCarryForwardSitting[]>>
+  plannerResult?: PlannerResult | null
+}
+
+function resolveOverallProjectionDisplay(
+  plannerResult: PlannerResult | null | undefined
+): { headline: string; detail: string; isPositive: boolean } {
+  if (!plannerResult) {
+    return {
+      headline: 'Projection unavailable',
+      detail: 'Open Threshold Planner to inspect target requirements',
+      isPositive: false,
+    }
+  }
+
+  switch (plannerResult.status) {
+    case 'available': {
+      const { summary } = plannerResult
+      const isProvisional = summary.stagedBreakdown?.kind === 'estimated_halfway'
+      if (summary.rollingPredictedGrade !== null) {
+        const markText =
+          summary.estimatedCombinedMark !== null && summary.combinedMaximumMark !== null
+            ? `${summary.estimatedCombinedMark} / ${summary.combinedMaximumMark}`
+            : null
+        return {
+          headline: isProvisional
+            ? `Grade ${summary.rollingPredictedGrade} (Provisional Atlas Estimate)`
+            : `Grade ${summary.rollingPredictedGrade}`,
+          detail: isProvisional
+            ? 'Based on provisional AS benchmark and A2 paper baselines'
+            : markText && summary.officialCombinedTarget !== null
+            ? `Estimated combined ${markText} (official threshold ${summary.officialCombinedTarget})`
+            : 'Based on recorded AS result and A2 paper baselines',
+          isPositive: true,
+        }
+      }
+      if (isProvisional) {
+        return {
+          headline: 'Provisional Atlas Estimate',
+          detail:
+            summary.estimatedCombinedUnavailableReason ??
+            'Record an actual AS result and log at least 2 comparable attempts per paper',
+          isPositive: false,
+        }
+      }
+      return {
+        headline: 'Projection unavailable',
+        detail:
+          summary.estimatedCombinedUnavailableReason ??
+          'Log at least 2 comparable attempts for each required paper to calculate rolling grade',
+        isPositive: false,
+      }
+    }
+    case 'carry-forward-selection-required':
+      return {
+        headline: 'Select carried AS sitting',
+        detail: 'Choose your carried AS sitting in Threshold Planner',
+        isPositive: false,
+      }
+    case 'impossible-target':
+      return {
+        headline: 'Target mathematically unavailable',
+        detail: plannerResult.message,
+        isPositive: false,
+      }
+    case 'no-target-grade':
+      return {
+        headline: 'Projection unavailable',
+        detail: 'Set a target grade to enable projection',
+        isPositive: false,
+      }
+    case 'unconfirmed-route':
+      return {
+        headline: 'Projection unavailable',
+        detail: 'Configure your study route to enable projection',
+        isPositive: false,
+      }
+    default:
+      return {
+        headline: 'Projection unavailable',
+        detail: plannerResult.message,
+        isPositive: false,
+      }
+  }
 }
 
 const SESSION_MAP: Record<string, string> = {
@@ -40,16 +126,20 @@ export default function StageReadinessPanel({
   paperSelections = [],
   stageResults = [],
   eligibleCarryForwardSittings = [],
+  eligibleCarryForwardSittingsByRoute = {},
+  plannerResult = null,
 }: Props) {
   const [showA2Modal, setShowA2Modal] = useState(false)
   const [showRouteModal, setShowRouteModal] = useState(false)
   const [asResultOpener, setAsResultOpener] = useState<'record' | 'edit' | 'record_another' | null>(null)
   const [showExitPreviewDialog, setShowExitPreviewDialog] = useState(false)
+  const [showDeleteResultDialog, setShowDeleteResultDialog] = useState(false)
   const [selectedActualId, setSelectedActualId] = useState<string | null>(null)
 
   const recordTriggerRef = useRef<HTMLButtonElement>(null)
   const editTriggerRef = useRef<HTMLButtonElement>(null)
   const recordAnotherTriggerRef = useRef<HTMLButtonElement>(null)
+  const deleteTriggerRef = useRef<HTMLButtonElement>(null)
   const exitPreviewTriggerRef = useRef<HTMLButtonElement>(null)
 
   const { study_route: route, current_stage: stage } = enrollment
@@ -70,6 +160,7 @@ export default function StageReadinessPanel({
   const selectedActualResult =
     actualResults.find((r) => r.id === selectedActualId) ?? actualResults[0] ?? null
   const canExitManualPreview = isManualA2Preview && actualResults.length === 0
+  const projectionDisplay = resolveOverallProjectionDisplay(plannerResult)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -365,6 +456,29 @@ export default function StageReadinessPanel({
                       <Plus size={14} aria-hidden="true" />
                       <span>Record another sitting</span>
                     </button>
+                    <button
+                      ref={deleteTriggerRef}
+                      type="button"
+                      onClick={() => setShowDeleteResultDialog(true)}
+                      className="btn btn-ghost touch-target-btn"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        minHeight: 44,
+                        minWidth: 44,
+                        padding: '0 14px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid rgba(199, 123, 123, 0.35)',
+                        color: 'var(--danger)',
+                        fontSize: '0.8125rem',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>Delete actual AS result</span>
+                    </button>
                   </>
                 ) : (
                   <button
@@ -418,7 +532,7 @@ export default function StageReadinessPanel({
               </div>
             )}
 
-            {/* Overall Projection: always shown separately */}
+            {/* Overall Projection: driven by canonical target planner */}
             <div
               style={{
                 marginTop: 6,
@@ -431,9 +545,17 @@ export default function StageReadinessPanel({
                 color: 'var(--text-muted)',
               }}
             >
-              <AlertCircle size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+              {projectionDisplay.isPositive ? (
+                <CheckCircle2 size={14} color="var(--success)" style={{ flexShrink: 0 }} />
+              ) : (
+                <AlertCircle size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+              )}
               <span>
-                Overall Projection: <strong style={{ color: 'var(--text-secondary)' }}>Projection unavailable</strong> (official weighting & boundary calibration pending)
+                Overall Projection:{' '}
+                <strong style={{ color: projectionDisplay.isPositive ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                  {projectionDisplay.headline}
+                </strong>{' '}
+                ({projectionDisplay.detail})
               </span>
             </div>
           </div>
@@ -447,6 +569,8 @@ export default function StageReadinessPanel({
           enrollment={enrollment}
           subject={subject}
           paperSelections={paperSelections}
+          eligibleCarryForwardSittings={eligibleCarryForwardSittings}
+          eligibleCarryForwardSittingsByRoute={eligibleCarryForwardSittingsByRoute}
         />
       )}
 
@@ -457,6 +581,7 @@ export default function StageReadinessPanel({
           enrollment={enrollment}
           subject={subject}
           initialPaperSelections={paperSelections}
+          hasActualAsResult={actualResults.length > 0}
         />
       )}
 
@@ -485,6 +610,23 @@ export default function StageReadinessPanel({
           enrollment={enrollment}
           subject={subject}
           returnFocusRef={exitPreviewTriggerRef}
+        />
+      )}
+
+      {showDeleteResultDialog && selectedActualResult && (
+        <DeleteAsResultDialog
+          isOpen={showDeleteResultDialog}
+          onClose={() => setShowDeleteResultDialog(false)}
+          enrollment={enrollment}
+          subject={subject}
+          result={selectedActualResult}
+          isFinalActualResult={actualResults.length === 1}
+          onDeleted={(deletedId) => {
+            if (selectedActualId === deletedId) {
+              setSelectedActualId(null)
+            }
+          }}
+          returnFocusRef={deleteTriggerRef}
         />
       )}
     </div>

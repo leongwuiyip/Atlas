@@ -97,6 +97,11 @@ export interface SaveManualA2PreviewAsResultInput {
   carryForward?: boolean
 }
 
+export interface DeleteManualA2PreviewAsResultInput {
+  userSubjectId: string
+  resultId: string
+}
+
 export interface EligibleCarryForwardSitting {
   examSeries: import('./database').PaperSession
   examYear: number

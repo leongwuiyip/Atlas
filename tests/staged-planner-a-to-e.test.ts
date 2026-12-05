@@ -465,7 +465,13 @@ function setupMockForStagedRoute(
         if (opts.stageResultsError) {
           return { data: [], error: { message: opts.stageResultsError } }
         }
-        return { data: opts.stageResults ?? [], error: null }
+        const rows = (opts.stageResults ?? []) as Array<Record<string, unknown>>
+        return {
+          data: rows.filter((row) =>
+            Object.entries(filters).every(([key, value]) => row[key] === value)
+          ),
+          error: null,
+        }
       }
       if (table === 'past_papers') {
         return { data: opts.pastPapers ?? [], error: null }
@@ -1079,5 +1085,157 @@ describe('Staged Planner A* through E across all 8 routes and 5 subjects', () =>
       selectedCarryForwardToken: juneCfToken,
     })
     expect(exactRes.status).toBe('available')
+  })
+})
+
+describe('getTargetGradePlan automatic owned carry-forward resolution', () => {
+  const spec = STAGED_ROUTES[0] // 9709 mech_stats: June 2025 (82) & Nov 2025 (92), AS max 125
+  const selectedVariants: Record<string, string> = {}
+  for (const p of spec.a2PaperNums) {
+    selectedVariants[uuidv5Oid(`sp-${spec.subjectCode}-${p}`)] = spec.exactVariants[p]
+  }
+  const juneCfToken = spec.juneKey.split(',').at(-1)!
+  const novCfToken = spec.novKey.split(',').at(-1)!
+
+  it('auto-selects the unique matching owned actual carry-forward sitting and computes verified breakdown', async () => {
+    const { subjectId } = setupMockForStagedRoute(spec, 'A', {
+      stageResults: [
+        {
+          id: 'sr-june-1',
+          user_subject_id: 'us-9709-mech_stats',
+          stage: 'as',
+          result_type: 'actual',
+          score_obtained: 110,
+          score_maximum: 125,
+          exam_series: 'may_jun',
+          exam_year: 2025,
+          carry_forward: true,
+        },
+      ],
+    })
+
+    const res = await getTargetGradePlan(subjectId, { selectedVariants })
+    expect(res.status).toBe('available')
+    if (res.status === 'available') {
+      expect(res.summary.selectedCarryForwardOption?.rawCarryForwardToken).toBe(juneCfToken)
+      expect(res.summary.stagedBreakdown?.kind).toBe('verified_official')
+      if (res.summary.stagedBreakdown?.kind === 'verified_official') {
+        expect(res.summary.stagedBreakdown.officialWeightedAsContribution).toBe(110)
+        expect(res.summary.stagedBreakdown.remainingA2Required).not.toBeNull()
+      }
+      expect(res.paperPlans.length).toBeGreaterThan(0)
+      expect(res.paperPlans.every((p) => p.requiredMark !== null)).toBe(true)
+    }
+  })
+
+  it('requires carry-forward selection when 0 owned results or 2 distinct valid owned sittings exist', async () => {
+    const zeroSetup = setupMockForStagedRoute(spec, 'A', { stageResults: [] })
+    const zeroRes = await getTargetGradePlan(zeroSetup.subjectId, { selectedVariants })
+    expect(zeroRes.status).toBe('carry-forward-selection-required')
+    if (zeroRes.status === 'carry-forward-selection-required') {
+      expect(zeroRes.options.map((o) => o.rawCarryForwardToken).sort()).toEqual(
+        [juneCfToken, novCfToken].sort()
+      )
+    }
+
+    const twoSetup = setupMockForStagedRoute(spec, 'A', {
+      stageResults: [
+        {
+          id: 'sr-june',
+          user_subject_id: 'us-9709-mech_stats',
+          stage: 'as',
+          result_type: 'actual',
+          score_obtained: 105,
+          score_maximum: 125,
+          exam_series: 'may_jun',
+          exam_year: 2025,
+          carry_forward: true,
+        },
+        {
+          id: 'sr-nov',
+          user_subject_id: 'us-9709-mech_stats',
+          stage: 'as',
+          result_type: 'actual',
+          score_obtained: 112,
+          score_maximum: 125,
+          exam_series: 'oct_nov',
+          exam_year: 2025,
+          carry_forward: true,
+        },
+      ],
+    })
+    const twoRes = await getTargetGradePlan(twoSetup.subjectId, { selectedVariants })
+    expect(twoRes.status).toBe('carry-forward-selection-required')
+  })
+
+  it.each([
+    {
+      name: 'forecast result_type',
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'forecast', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: true },
+    },
+    {
+      name: 'expected result_type',
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'expected', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: true },
+    },
+    {
+      name: 'carry_forward=false',
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: false },
+    },
+    {
+      name: 'wrong exam_year (2024)',
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2024, carry_forward: true },
+    },
+    {
+      name: 'wrong exam_series (feb_mar)',
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'feb_mar', exam_year: 2025, carry_forward: true },
+    },
+    {
+      name: 'wrong enrollment (other user_subject_id)',
+      row: { user_subject_id: 'us-other-enrollment', stage: 'as', result_type: 'actual', score_obtained: 110, score_maximum: 125, exam_series: 'may_jun', exam_year: 2025, carry_forward: true },
+    },
+    {
+      name: 'mismatched score_maximum (100 vs 125)',
+      row: { user_subject_id: 'us-9709-mech_stats', stage: 'as', result_type: 'actual', score_obtained: 88, score_maximum: 100, exam_series: 'may_jun', exam_year: 2025, carry_forward: true },
+    },
+  ])('does not auto-select when only non-eligible row ($name) exists', async ({ row }) => {
+    const { subjectId } = setupMockForStagedRoute(spec, 'A', { stageResults: [row] })
+    const res = await getTargetGradePlan(subjectId, { selectedVariants })
+    expect(res.status).toBe('carry-forward-selection-required')
+  })
+
+  it('gives explicit selectedCarryForwardToken precedence over a single owned sitting', async () => {
+    const { subjectId } = setupMockForStagedRoute(spec, 'A', {
+      stageResults: [
+        {
+          id: 'sr-june-1',
+          user_subject_id: 'us-9709-mech_stats',
+          stage: 'as',
+          result_type: 'actual',
+          score_obtained: 110,
+          score_maximum: 125,
+          exam_series: 'may_jun',
+          exam_year: 2025,
+          carry_forward: true,
+        },
+      ],
+    })
+
+    const res = await getTargetGradePlan(subjectId, {
+      selectedVariants,
+      selectedCarryForwardToken: novCfToken,
+    })
+    expect(res.status).toBe('available')
+    if (res.status === 'available') {
+      expect(res.summary.selectedCarryForwardOption?.rawCarryForwardToken).toBe(novCfToken)
+      expect(res.summary.stagedBreakdown?.kind).toBe('estimated_halfway')
+    }
+  })
+
+  it('fails closed when subject_stage_results query fails during auto-resolution', async () => {
+    const { subjectId } = setupMockForStagedRoute(spec, 'A', {
+      stageResultsError: 'RLS or DB timeout',
+    })
+    const res = await getTargetGradePlan(subjectId, { selectedVariants })
+    expect(res.status).toBe('query-failure')
   })
 })

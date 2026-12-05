@@ -48,9 +48,9 @@ export default async function SubjectDetailPage({
   const activeView = resolveSubjectDetailView(resolvedSearchParams.view)
 
   const [authContext, data, initialTargetPlan] = await Promise.all([
-    activeView === 'planner' ? getAuthenticatedContext() : Promise.resolve({ user: null }),
+    getAuthenticatedContext(),
     getSubjectDetail(subjectId),
-    activeView === 'planner' ? getTargetGradePlan(subjectId) : Promise.resolve(null),
+    getTargetGradePlan(subjectId),
   ])
   if (!data) notFound()
 
@@ -65,6 +65,7 @@ export default async function SubjectDetailPage({
     paperSelections,
     stageResults,
     eligibleCarryForwardSittings,
+    eligibleCarryForwardSittingsByRoute,
     totalChapters,
     completedChapters,
     inProgressChapters,
@@ -195,6 +196,8 @@ export default async function SubjectDetailPage({
             paperSelections={paperSelections}
             stageResults={stageResults}
             eligibleCarryForwardSittings={eligibleCarryForwardSittings}
+            eligibleCarryForwardSittingsByRoute={eligibleCarryForwardSittingsByRoute}
+            plannerResult={initialTargetPlan}
           />
         </div>
       </div>

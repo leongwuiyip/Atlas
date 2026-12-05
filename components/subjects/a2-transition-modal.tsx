@@ -1,9 +1,15 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { Unlock, AlertTriangle, ChevronRight } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { transitionToA2 } from '@/lib/actions/route'
+import {
+  findMatchingCarryForwardSitting,
+  pickDeterministicEligibleSitting,
+  resolveOfficialMaximumState,
+} from '@/lib/subjects/carry-forward-maximum'
 import { invalidateSessionCache } from '@/lib/session-cache'
 import {
   getFixedSubjectCombinations,
@@ -11,7 +17,14 @@ import {
   isElectiveSubject,
   matchSavedCombination,
 } from './paper-selection-panel'
-import type { Subject, UserSubject, ResultType, PaperSession, PaperSelectionInput } from '@/types'
+import type {
+  EligibleCarryForwardSitting,
+  Subject,
+  UserSubject,
+  ResultType,
+  PaperSession,
+  PaperSelectionInput,
+} from '@/types'
 
 interface Props {
   isOpen: boolean
@@ -23,6 +36,8 @@ interface Props {
     paper_number?: number | null
     stage: 'as' | 'a2'
   }>
+  eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
+  eligibleCarryForwardSittingsByRoute?: Readonly<Record<string, readonly EligibleCarryForwardSitting[]>>
 }
 
 export default function A2TransitionModal({
@@ -31,13 +46,13 @@ export default function A2TransitionModal({
   enrollment,
   subject,
   paperSelections = [],
+  eligibleCarryForwardSittings = [],
+  eligibleCarryForwardSittingsByRoute = {},
 }: Props) {
+  const router = useRouter()
   const [mode, setMode] = useState<'select' | 'normal' | 'manual'>('select')
+  const [includeResultInManual, setIncludeResultInManual] = useState(false)
   const resultType: ResultType = 'actual'
-  const [scoreObtained, setScoreObtained] = useState<string>('')
-  const [scoreMaximum, setScoreMaximum] = useState<string>('100')
-  const [examSeries, setExamSeries] = useState<PaperSession>('may_jun')
-  const [examYear, setExamYear] = useState<number>(new Date().getFullYear())
   const [carryForward, setCarryForward] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -66,6 +81,49 @@ export default function A2TransitionModal({
   }
 
   const [selectedComboId, setSelectedComboId] = useState<string | null>(getInitialStagedComboId)
+
+  const activeSittings: readonly EligibleCarryForwardSitting[] = isAsOnly
+    ? (eligibleCarryForwardSittingsByRoute[selectedComboId ?? ''] ?? [])
+    : eligibleCarryForwardSittings
+
+  const defaultSitting = pickDeterministicEligibleSitting(activeSittings)
+  const [examSeries, setExamSeries] = useState<PaperSession>(
+    defaultSitting?.examSeries ?? 'may_jun'
+  )
+  const [examYear, setExamYear] = useState<number>(
+    defaultSitting?.examYear ?? new Date().getFullYear()
+  )
+
+  const initialResolution = resolveOfficialMaximumState(
+    activeSittings,
+    examSeries,
+    examYear,
+    carryForward
+  )
+  const [scoreObtained, setScoreObtained] = useState<string>('')
+  const [scoreMaximum, setScoreMaximum] = useState<string>(
+    initialResolution.isMaximumLocked && initialResolution.publishedMaximum !== null
+      ? String(initialResolution.publishedMaximum)
+      : '100'
+  )
+
+  const { matchingSitting, isMaximumLocked } = resolveOfficialMaximumState(
+    activeSittings,
+    examSeries,
+    examYear,
+    carryForward
+  )
+
+  const syncMaximum = (
+    sittings: readonly EligibleCarryForwardSitting[],
+    nextSeries: PaperSession,
+    nextYear: number,
+    nextCarryForward: boolean
+  ) => {
+    if (!nextCarryForward) return
+    const matched = findMatchingCarryForwardSitting(sittings, nextSeries, nextYear)
+    if (matched) setScoreMaximum(String(matched.maximumMark))
+  }
 
   const resolveTargetPaperSelections = (): PaperSelectionInput[] | undefined => {
     if (!isAsOnly) return undefined
@@ -125,6 +183,7 @@ export default function A2TransitionModal({
         setError(res.error)
       } else {
         invalidateSessionCache(enrollment.subject_id)
+        router.refresh()
         onClose()
       }
     })
@@ -180,10 +239,151 @@ export default function A2TransitionModal({
         setError(res.error)
       } else {
         invalidateSessionCache(enrollment.subject_id)
+        router.refresh()
         onClose()
       }
     })
   }
+
+  const renderResultFields = () => (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div>
+          <label htmlFor="score-obtained-input" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+            Score Obtained
+          </label>
+          <input
+            id="score-obtained-input"
+            type="number"
+            value={scoreObtained}
+            onChange={(e) => setScoreObtained(e.target.value)}
+            placeholder="e.g. 85"
+            className="input"
+            style={{ width: '100%', marginTop: 4, minHeight: 44 }}
+          />
+        </div>
+        <div>
+          <label htmlFor="score-max-input" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+            Total Available
+          </label>
+          <input
+            id="score-max-input"
+            type="number"
+            value={scoreMaximum}
+            readOnly={isMaximumLocked}
+            aria-readonly={isMaximumLocked ? 'true' : 'false'}
+            aria-describedby={isMaximumLocked ? 'transition-score-max-hint' : undefined}
+            onChange={(e) => {
+              if (!isMaximumLocked) setScoreMaximum(e.target.value)
+            }}
+            placeholder="e.g. 125"
+            className="input"
+            style={{
+              width: '100%',
+              marginTop: 4,
+              minHeight: 44,
+              background: isMaximumLocked ? 'var(--bg-overlay)' : undefined,
+              color: isMaximumLocked ? 'var(--text-secondary)' : undefined,
+              cursor: isMaximumLocked ? 'not-allowed' : undefined,
+            }}
+          />
+          {isMaximumLocked && matchingSitting && (
+            <p
+              id="transition-score-max-hint"
+              style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: '4px 0 0' }}
+            >
+              Fixed to published carry-forward maximum ({matchingSitting.maximumMark} marks).
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div>
+          <label htmlFor="exam-series-select" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+            Exam Series
+          </label>
+          <select
+            id="exam-series-select"
+            value={examSeries}
+            onChange={(e) => {
+              const nextSeries = e.target.value as PaperSession
+              setExamSeries(nextSeries)
+              syncMaximum(activeSittings, nextSeries, examYear, carryForward)
+            }}
+            className="input"
+            style={{ width: '100%', marginTop: 4, minHeight: 44 }}
+          >
+            <option value="may_jun">May/June</option>
+            <option value="oct_nov">Oct/Nov</option>
+            <option value="feb_mar">Feb/March</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="exam-year-input" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+            Exam Year
+          </label>
+          <input
+            id="exam-year-input"
+            type="number"
+            value={examYear}
+            onChange={(e) => {
+              const nextYear = parseInt(e.target.value, 10)
+              setExamYear(nextYear)
+              syncMaximum(activeSittings, examSeries, nextYear, carryForward)
+            }}
+            className="input"
+            style={{ width: '100%', marginTop: 4, minHeight: 44 }}
+          />
+        </div>
+      </div>
+
+      <label
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          fontSize: '0.8125rem',
+          color: 'var(--text-primary)',
+          cursor: 'pointer',
+          marginTop: 4,
+          minHeight: 44,
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={carryForward}
+          onChange={(e) => {
+            const nextChecked = e.target.checked
+            setCarryForward(nextChecked)
+            syncMaximum(activeSittings, examSeries, examYear, nextChecked)
+          }}
+        />
+        Carry forward this AS result to final A Level grade
+      </label>
+
+      {carryForward && !matchingSitting && (
+        <div
+          id="transition-cf-unavailable-hint"
+          style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-md)',
+            background: 'rgba(196, 160, 93, 0.1)',
+            border: '1px solid rgba(196, 160, 93, 0.25)',
+            fontSize: '0.78rem',
+            color: 'var(--warning)',
+            lineHeight: 1.45,
+          }}
+        >
+          {activeSittings.length > 0
+            ? `No published carry-forward sitting matches the selected series and year (${activeSittings
+                .map((s) => `${s.examSeries === 'may_jun' ? 'May/June' : s.examSeries === 'oct_nov' ? 'Oct/Nov' : 'Feb/Mar'} ${s.examYear}`)
+                .join(', ')} available). Choose an eligible sitting or uncheck carry-forward.`
+            : 'No published carry-forward evidence exists for this staged route yet. Uncheck carry-forward to record this mark without carry-forward.'}
+        </div>
+      )}
+    </>
+  )
 
   return (
     <Dialog
@@ -348,88 +548,7 @@ export default function A2TransitionModal({
                 Enter your official AS result
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label htmlFor="score-obtained-input" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    Score Obtained
-                  </label>
-                  <input
-                    id="score-obtained-input"
-                    type="number"
-                    value={scoreObtained}
-                    onChange={(e) => setScoreObtained(e.target.value)}
-                    placeholder="e.g. 85"
-                    className="input"
-                    style={{ width: '100%', marginTop: 4, minHeight: 44 }}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="score-max-input" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    Total Available
-                  </label>
-                  <input
-                    id="score-max-input"
-                    type="number"
-                    value={scoreMaximum}
-                    onChange={(e) => setScoreMaximum(e.target.value)}
-                    placeholder="e.g. 100"
-                    className="input"
-                    style={{ width: '100%', marginTop: 4, minHeight: 44 }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label htmlFor="exam-series-select" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    Exam Series
-                  </label>
-                  <select
-                    id="exam-series-select"
-                    value={examSeries}
-                    onChange={(e) => setExamSeries(e.target.value as PaperSession)}
-                    className="input"
-                    style={{ width: '100%', marginTop: 4, minHeight: 44 }}
-                  >
-                    <option value="may_jun">May/June</option>
-                    <option value="oct_nov">Oct/Nov</option>
-                    <option value="feb_mar">Feb/March</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="exam-year-input" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    Exam Year
-                  </label>
-                  <input
-                    id="exam-year-input"
-                    type="number"
-                    value={examYear}
-                    onChange={(e) => setExamYear(parseInt(e.target.value, 10))}
-                    className="input"
-                    style={{ width: '100%', marginTop: 4, minHeight: 44 }}
-                  />
-                </div>
-              </div>
-
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontSize: '0.8125rem',
-                  color: 'var(--text-primary)',
-                  cursor: 'pointer',
-                  marginTop: 4,
-                  minHeight: 44,
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={carryForward}
-                  onChange={(e) => setCarryForward(e.target.checked)}
-                />
-                Carry forward this AS result to final A Level grade
-              </label>
+              {renderResultFields()}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
                 <button
@@ -444,7 +563,16 @@ export default function A2TransitionModal({
                   type="button"
                   className="btn btn-primary touch-target-btn"
                   onClick={handleNormalSubmit}
-                  disabled={isPending || (isAsOnly && isElective && !selectedComboId)}
+                  disabled={
+                    isPending ||
+                    (isAsOnly && isElective && !selectedComboId) ||
+                    (carryForward && !matchingSitting)
+                  }
+                  aria-describedby={
+                    carryForward && !matchingSitting
+                      ? 'transition-cf-unavailable-hint'
+                      : undefined
+                  }
                   style={{ background: subject.color_hex || 'var(--accent-primary)', minHeight: 44 }}
                 >
                   {isPending ? 'Unlocking...' : 'Unlock A2'}
@@ -526,6 +654,18 @@ export default function A2TransitionModal({
                                 onChange={() => {
                                   setSelectedComboId(combo.id)
                                   setError(null)
+                                  const nextSittings = eligibleCarryForwardSittingsByRoute[combo.id] ?? []
+                                  if (carryForward) {
+                                    const kept = findMatchingCarryForwardSitting(nextSittings, examSeries, examYear)
+                                    const chosen = kept ?? pickDeterministicEligibleSitting(nextSittings)
+                                    if (chosen) {
+                                      setExamSeries(chosen.examSeries)
+                                      setExamYear(chosen.examYear)
+                                      setScoreMaximum(String(chosen.maximumMark))
+                                    } else {
+                                      setScoreMaximum('100')
+                                    }
+                                  }
                                 }}
                                 style={{ marginTop: 3 }}
                               />
@@ -559,6 +699,27 @@ export default function A2TransitionModal({
                 </div>
               )}
 
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: '0.8125rem',
+                  color: 'var(--text-primary)',
+                  cursor: 'pointer',
+                  minHeight: 44,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeResultInManual}
+                  onChange={(e) => setIncludeResultInManual(e.target.checked)}
+                />
+                Record actual AS result now
+              </label>
+
+              {includeResultInManual && renderResultFields()}
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
                 <button
                   type="button"
@@ -571,8 +732,17 @@ export default function A2TransitionModal({
                 <button
                   type="button"
                   className="btn btn-primary touch-target-btn"
-                  onClick={() => handleManualSubmit(false)}
-                  disabled={isPending || (isAsOnly && isElective && !selectedComboId)}
+                  onClick={() => handleManualSubmit(includeResultInManual)}
+                  disabled={
+                    isPending ||
+                    (isAsOnly && isElective && !selectedComboId) ||
+                    (includeResultInManual && carryForward && !matchingSitting)
+                  }
+                  aria-describedby={
+                    includeResultInManual && carryForward && !matchingSitting
+                      ? 'transition-cf-unavailable-hint'
+                      : undefined
+                  }
                   style={{ background: subject.color_hex || 'var(--accent-primary)', minHeight: 44 }}
                 >
                   {isPending ? 'Unlocking...' : 'Unlock Now'}

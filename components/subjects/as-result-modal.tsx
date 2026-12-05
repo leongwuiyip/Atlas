@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation'
 import { Award } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { saveManualA2PreviewAsResult } from '@/lib/actions/route'
+import {
+  findMatchingCarryForwardSitting,
+  resolveOfficialMaximumState,
+} from '@/lib/subjects/carry-forward-maximum'
 import { invalidateSessionCache } from '@/lib/session-cache'
 import type {
   EligibleCarryForwardSitting,
@@ -42,29 +46,22 @@ export default function AsResultModal({
   const router = useRouter()
   const isEditing = Boolean(editingResult)
 
-  const findMatchingSitting = (series: PaperSession, yearStr: string) => {
-    const yr = Number(yearStr)
-    if (yearStr.trim() === '' || !Number.isInteger(yr)) return null
-    return (
-      eligibleCarryForwardSittings.find(
-        (s) => s.examSeries === series && s.examYear === yr
-      ) ?? null
-    )
-  }
-
   const initialSeries: PaperSession = editingResult?.exam_series ?? 'may_jun'
   const initialYear = String(editingResult?.exam_year ?? new Date().getFullYear())
   const initialCarryForward = editingResult?.carry_forward ?? false
-  const initialMatchedSitting = initialCarryForward
-    ? findMatchingSitting(initialSeries, initialYear)
-    : null
+  const initialResolution = resolveOfficialMaximumState(
+    eligibleCarryForwardSittings,
+    initialSeries,
+    initialYear,
+    initialCarryForward
+  )
 
   const [scoreObtained, setScoreObtained] = useState<string>(
     editingResult ? String(editingResult.score_obtained) : ''
   )
   const [scoreMaximum, setScoreMaximum] = useState<string>(
-    initialMatchedSitting
-      ? String(initialMatchedSitting.maximumMark)
+    initialResolution.isMaximumLocked && initialResolution.publishedMaximum !== null
+      ? String(initialResolution.publishedMaximum)
       : editingResult
       ? String(editingResult.score_maximum)
       : '100'
@@ -75,8 +72,12 @@ export default function AsResultModal({
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
 
-  const matchingSitting = findMatchingSitting(examSeries, examYear)
-  const isMaximumLocked = carryForward && matchingSitting !== null
+  const { matchingSitting, isMaximumLocked } = resolveOfficialMaximumState(
+    eligibleCarryForwardSittings,
+    examSeries,
+    examYear,
+    carryForward
+  )
   const parsedMax = Number(scoreMaximum)
   const isCarryForwardEligible =
     Boolean(matchingSitting) &&
@@ -86,7 +87,7 @@ export default function AsResultModal({
   const handleExamSeriesChange = (nextSeries: PaperSession) => {
     setExamSeries(nextSeries)
     if (carryForward) {
-      const matched = findMatchingSitting(nextSeries, examYear)
+      const matched = findMatchingCarryForwardSitting(eligibleCarryForwardSittings, nextSeries, examYear)
       if (matched) setScoreMaximum(String(matched.maximumMark))
     }
   }
@@ -94,7 +95,7 @@ export default function AsResultModal({
   const handleExamYearChange = (nextYear: string) => {
     setExamYear(nextYear)
     if (carryForward) {
-      const matched = findMatchingSitting(examSeries, nextYear)
+      const matched = findMatchingCarryForwardSitting(eligibleCarryForwardSittings, examSeries, nextYear)
       if (matched) setScoreMaximum(String(matched.maximumMark))
     }
   }
@@ -102,7 +103,7 @@ export default function AsResultModal({
   const handleCarryForwardChange = (nextChecked: boolean) => {
     setCarryForward(nextChecked)
     if (nextChecked) {
-      const matched = findMatchingSitting(examSeries, examYear)
+      const matched = findMatchingCarryForwardSitting(eligibleCarryForwardSittings, examSeries, examYear)
       if (matched) setScoreMaximum(String(matched.maximumMark))
     }
   }

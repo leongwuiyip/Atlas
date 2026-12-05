@@ -677,7 +677,83 @@ export const getTargetGradePlan = cache(
             ) ?? null
           : null
 
+        let uniqueOwnedCarriedOption: (typeof availableCarryForwardOptions)[number] | null = null
         if (availableCarryForwardOptions.length > 1 && !matchedRequestedOption) {
+          const ownedActualRes = await supabase
+            .from('subject_stage_results')
+            .select(
+              'user_subject_id, stage, result_type, exam_series, exam_year, carry_forward, score_obtained, score_maximum'
+            )
+            .eq('user_subject_id', enrollment.id)
+            .eq('stage', 'as')
+            .eq('result_type', 'actual')
+            .eq('carry_forward', true)
+
+          if (ownedActualRes.error) {
+            return {
+              status: 'query-failure',
+              message: 'Failed to load verified AS carry-forward result',
+              error: ownedActualRes.error.message,
+            }
+          }
+
+          const ownedActualRows = ownedActualRes.data
+          if (ownedActualRows && ownedActualRows.length > 0) {
+            const dbSeriesToCf: Record<string, string> = {
+              feb_mar: 'march',
+              may_jun: 'june',
+              oct_nov: 'november',
+            }
+            const matchingOptions = availableCarryForwardOptions.filter((opt) => {
+              const optCombIds = new Set(
+                matchingBeforeCf
+                  .filter(
+                    (comb) =>
+                      cfMappingByCombinationId.get(comb.id)?.raw_carry_forward_token ===
+                      opt.rawCarryForwardToken
+                  )
+                  .map((comb) => comb.id)
+              )
+              const optCfMaxes = new Set(
+                allCombTokens
+                  .filter(
+                    (t) =>
+                      optCombIds.has(t.combination_id) &&
+                      t.token_kind === 'carry_forward' &&
+                      t.stage === 'as' &&
+                      t.maximum_mark != null &&
+                      Number.isFinite(Number(t.maximum_mark)) &&
+                      Number(t.maximum_mark) > 0
+                  )
+                  .map((t) => Number(t.maximum_mark))
+              )
+              if (optCfMaxes.size !== 1) return false
+              const expectedMax = [...optCfMaxes][0]
+              return ownedActualRows.some(
+                (r) =>
+                  r.user_subject_id === enrollment.id &&
+                  r.stage === 'as' &&
+                  r.result_type === 'actual' &&
+                  r.carry_forward === true &&
+                  dbSeriesToCf[r.exam_series] === opt.carriedExamSeries &&
+                  Number(r.exam_year) === opt.carriedExamYear &&
+                  Number(r.score_maximum) === expectedMax &&
+                  Number.isFinite(Number(r.score_obtained)) &&
+                  Number(r.score_obtained) >= 0 &&
+                  Number(r.score_obtained) <= Number(r.score_maximum)
+              )
+            })
+            if (matchingOptions.length === 1) {
+              uniqueOwnedCarriedOption = matchingOptions[0]
+            }
+          }
+        }
+
+        if (
+          availableCarryForwardOptions.length > 1 &&
+          !matchedRequestedOption &&
+          !uniqueOwnedCarriedOption
+        ) {
           return {
             status: 'carry-forward-selection-required',
             message:
@@ -690,6 +766,7 @@ export const getTargetGradePlan = cache(
 
         selectedCarryForwardOption =
           matchedRequestedOption ??
+          uniqueOwnedCarriedOption ??
           (availableCarryForwardOptions.length === 1 ? availableCarryForwardOptions[0] : null)
 
         if (selectedCarryForwardOption) {

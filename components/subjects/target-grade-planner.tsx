@@ -22,6 +22,37 @@ function getVariantStorageKey(subjectId: string, accountScope?: string): string 
   return `atlas_planner_variants_v1:${accountScope ?? 'default'}:${subjectId}`
 }
 
+function getCfStorageKey(subjectId: string, accountScope?: string): string {
+  return `atlas_planner_cf_v1:${accountScope ?? 'default'}:${subjectId}`
+}
+
+function readPersistedCfToken(storageKey: string): string | null {
+  const storage = getSafeLocalStorage()
+  if (!storage) return null
+  try {
+    const raw = storage.getItem(storageKey)
+    if (!raw) return null
+    const trimmed = raw.trim()
+    return trimmed.length > 0 ? trimmed : null
+  } catch {
+    return null
+  }
+}
+
+function writePersistedCfToken(storageKey: string, token: string | null): void {
+  const storage = getSafeLocalStorage()
+  if (!storage) return
+  try {
+    if (!token || token.trim().length === 0) {
+      storage.removeItem(storageKey)
+    } else {
+      storage.setItem(storageKey, token.trim())
+    }
+  } catch {
+    // Ignore storage write failures
+  }
+}
+
 function readPersistedVariants(storageKey: string): Record<string, string> {
   const storage = getSafeLocalStorage()
   if (!storage) return {}
@@ -209,13 +240,17 @@ export default function TargetGradePlanner({
   initialResult,
 }: Props) {
   const storageKey = getVariantStorageKey(subjectId, accountScope)
+  const cfStorageKey = getCfStorageKey(subjectId, accountScope)
   const [result, setResult] = useState<PlannerResult>(initialResult)
   const [prevInitialResult, setPrevInitialResult] = useState<PlannerResult>(initialResult)
   const [prevSubjectId, setPrevSubjectId] = useState<string>(subjectId)
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({})
-  const [selectedCarryForwardToken, setSelectedCarryForwardToken] = useState<string | null>(() =>
-    extractCfTokenFromResult(initialResult)
-  )
+  const [selectedCarryForwardToken, setSelectedCarryForwardToken] = useState<string | null>(() => {
+    const fromInitial = extractCfTokenFromResult(initialResult)
+    if (fromInitial) return fromInitial
+    const storedCf = readPersistedCfToken(cfStorageKey)
+    return isCfTokenCompatibleWithResult(initialResult, storedCf) ? storedCf : null
+  })
   const [safetyMargin, setSafetyMargin] = useState<SafetyMarginOption>({ type: 'none' })
   const [isPending, startTransition] = useTransition()
   const generationRef = useRef(0)
@@ -250,18 +285,35 @@ export default function TargetGradePlanner({
       writePersistedVariants(storageKey, pruned)
     }
 
-    const shouldRecompute = needsRecomputeForVariants(pruned, initialResult)
-    if (!shouldRecompute && Object.keys(pruned).length === 0) {
+    const fromInitialCf = extractCfTokenFromResult(initialResult)
+    const storedCf = readPersistedCfToken(cfStorageKey)
+    const validStoredCf =
+      storedCf && isCfTokenCompatibleWithResult(initialResult, storedCf) ? storedCf : null
+
+    if (storedCf && !validStoredCf) {
+      writePersistedCfToken(cfStorageKey, null)
+    }
+
+    const cf = fromInitialCf ?? validStoredCf
+    const shouldRecomputeForVariants = needsRecomputeForVariants(pruned, initialResult)
+    const shouldRecomputeForCf = Boolean(
+      validStoredCf &&
+        initialResult.status === 'carry-forward-selection-required' &&
+        !fromInitialCf
+    )
+    const shouldRecompute = shouldRecomputeForVariants || shouldRecomputeForCf
+
+    if (!shouldRecompute && Object.keys(pruned).length === 0 && !validStoredCf) {
       return
     }
 
-    const cf = extractCfTokenFromResult(initialResult)
     const reqId = ++requestIdRef.current
     if (reqId <= baseReqId) return
 
     startTransition(async () => {
       if (gen !== generationRef.current) return
       setSelectedVariants(pruned)
+      if (cf) setSelectedCarryForwardToken(cf)
       if (!shouldRecompute) return
 
       const updated = await getTargetGradePlan(subjectId, {
@@ -282,7 +334,7 @@ export default function TargetGradePlanner({
         setResult(updated)
       }
     })
-  }, [storageKey, subjectId, initialResult])
+  }, [storageKey, cfStorageKey, subjectId, initialResult])
 
   const buildPlanOptions = (
     overrides: {
@@ -302,6 +354,7 @@ export default function TargetGradePlanner({
   // Handler for carry-forward sitting selection (race-condition protected)
   const handleSelectCarryForwardToken = (token: string) => {
     setSelectedCarryForwardToken(token)
+    writePersistedCfToken(cfStorageKey, token)
     const gen = generationRef.current
     const reqId = ++requestIdRef.current
     const expectedInitial = initialResult

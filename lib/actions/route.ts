@@ -11,6 +11,7 @@ import type {
   SubjectRouteConfigInput,
   A2TransitionInput,
   SaveManualA2PreviewAsResultInput,
+  DeleteManualA2PreviewAsResultInput,
 } from '@/types'
 
 const PaperSelectionSchema = z.object({
@@ -54,6 +55,11 @@ const SaveManualA2PreviewAsResultSchema = z
 
 const ExitManualA2PreviewSchema = z.object({
   userSubjectId: z.string().uuid(),
+})
+
+const DeleteManualA2PreviewAsResultSchema = z.object({
+  userSubjectId: z.string().uuid(),
+  resultId: z.string().uuid(),
 })
 
 function revalidateSubjectPaths() {
@@ -142,6 +148,24 @@ export async function transitionToA2(
     }
     if (error.message.includes('Already in A2')) {
       return { error: 'This subject has already unlocked A2 content.' }
+    }
+    if (error.message.includes('archived')) {
+      return { error: 'Cannot unlock A2 for an archived subject enrollment.' }
+    }
+    if (error.message.includes('approved staged route')) {
+      return { error: 'Carry-forward requires paper selections that match an approved staged route.' }
+    }
+    if (error.message.includes('no published carry-forward evidence exists for your staged route')) {
+      return { error: 'Carry-forward is unavailable because no published carry-forward evidence exists for this staged route.' }
+    }
+    if (error.message.includes('No published carry-forward evidence exists for')) {
+      return { error: 'No published carry-forward evidence exists for the selected exam series and year on this route.' }
+    }
+    if (error.message.includes('does not match the official carry-forward maximum mark')) {
+      return { error: error.message }
+    }
+    if (error.message.includes('exam_year')) {
+      return { error: 'Exam year must be between 1990 and 2100.' }
     }
     return { error: error.message || 'Failed to save AS result and unlock A2. Please try again.' }
   }
@@ -263,6 +287,49 @@ export async function exitManualA2Preview(
 
   revalidateSubjectPaths()
   return { success: true }
+}
+
+/**
+ * Delete a user-recorded actual AS result while in manual A2 preview.
+ * Calls owner-scoped delete_manual_a2_preview_as_result RPC.
+ */
+export async function deleteManualA2PreviewAsResult(
+  input: DeleteManualA2PreviewAsResultInput
+): Promise<{ success?: boolean; deletedId?: string; error?: string }> {
+  const parsed = DeleteManualA2PreviewAsResultSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'Invalid AS result deletion input.' }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { data, error } = await supabase.rpc('delete_manual_a2_preview_as_result', {
+    p_user_subject_id: parsed.data.userSubjectId,
+    p_result_id: parsed.data.resultId,
+  })
+
+  if (error) {
+    console.error('deleteManualA2PreviewAsResult error:', error)
+    const msg = error.message ?? ''
+    if (msg.includes('archived')) {
+      return { error: 'Cannot delete an AS result for an archived subject enrollment.' }
+    }
+    if (msg.includes('unlocked manually')) {
+      return { error: 'Deleting an actual AS result is only available while in manual A2 preview.' }
+    }
+    if (msg.includes('Stage result not found') || msg.includes('Only actual AS results')) {
+      return { error: 'The selected actual AS result could not be deleted.' }
+    }
+    if (msg.includes('Not authenticated') || msg.includes('Enrollment not found')) {
+      return { error: 'Subject enrollment could not be verified for your account.' }
+    }
+    return { error: 'Failed to delete actual AS result. Please try again.' }
+  }
+
+  revalidateSubjectPaths()
+  return { success: true, deletedId: (data ?? parsed.data.resultId) as string }
 }
 
 /**
