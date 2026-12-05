@@ -135,7 +135,11 @@ function pruneVariantsForResult(
   variants: Record<string, string>,
   res: PlannerResult
 ): Record<string, string> {
-  if (res.status !== 'available' && res.status !== 'missing-weighting') {
+  if (
+    res.status !== 'available' &&
+    res.status !== 'missing-weighting' &&
+    res.status !== 'impossible-target'
+  ) {
     return variants
   }
 
@@ -170,7 +174,11 @@ function needsRecomputeForVariants(
   res: PlannerResult
 ): boolean {
   if (Object.keys(variants).length === 0) return false
-  if (res.status === 'available' || res.status === 'missing-weighting') {
+  if (
+    res.status === 'available' ||
+    res.status === 'missing-weighting' ||
+    res.status === 'impossible-target'
+  ) {
     return res.paperPlans.some((paperPlan) => {
       const chosen = variants[paperPlan.subjectPaperId]
       return Boolean(chosen) && chosen !== (paperPlan.targetVariantChoice ?? 'unknown')
@@ -183,7 +191,11 @@ function needsRecomputeForVariants(
 }
 
 function extractCfTokenFromResult(res: PlannerResult): string | null {
-  if (res.status === 'available' || res.status === 'missing-weighting') {
+  if (
+    res.status === 'available' ||
+    res.status === 'missing-weighting' ||
+    res.status === 'impossible-target'
+  ) {
     return res.summary.selectedCarryForwardOption?.rawCarryForwardToken ?? null
   }
   if (res.status === 'carry-forward-selection-required') {
@@ -194,7 +206,11 @@ function extractCfTokenFromResult(res: PlannerResult): string | null {
 
 function isCfTokenCompatibleWithResult(res: PlannerResult, token: string | null): boolean {
   if (!token) return false
-  if (res.status === 'available' || res.status === 'missing-weighting') {
+  if (
+    res.status === 'available' ||
+    res.status === 'missing-weighting' ||
+    res.status === 'impossible-target'
+  ) {
     return (
       res.summary.availableCarryForwardOptions?.some(
         (opt) => opt.rawCarryForwardToken === token
@@ -248,8 +264,11 @@ export default function TargetGradePlanner({
   const [selectedCarryForwardToken, setSelectedCarryForwardToken] = useState<string | null>(() => {
     const fromInitial = extractCfTokenFromResult(initialResult)
     if (fromInitial) return fromInitial
-    const storedCf = readPersistedCfToken(cfStorageKey)
-    return isCfTokenCompatibleWithResult(initialResult, storedCf) ? storedCf : null
+    if (initialResult.status === 'carry-forward-selection-required') {
+      const storedCf = readPersistedCfToken(cfStorageKey)
+      return isCfTokenCompatibleWithResult(initialResult, storedCf) ? storedCf : null
+    }
+    return null
   })
   const [safetyMargin, setSafetyMargin] = useState<SafetyMarginOption>({ type: 'none' })
   const [isPending, startTransition] = useTransition()
@@ -268,8 +287,11 @@ export default function TargetGradePlanner({
       setSelectedCarryForwardToken(extractCfTokenFromResult(initialResult))
     } else {
       setSelectedVariants((current) => pruneVariantsForResult(current, initialResult))
-      if (!isCfTokenCompatibleWithResult(initialResult, selectedCarryForwardToken)) {
-        setSelectedCarryForwardToken(extractCfTokenFromResult(initialResult))
+      const fromInitialCf = extractCfTokenFromResult(initialResult)
+      if (fromInitialCf) {
+        setSelectedCarryForwardToken(fromInitialCf)
+      } else if (!isCfTokenCompatibleWithResult(initialResult, selectedCarryForwardToken)) {
+        setSelectedCarryForwardToken(null)
       }
     }
   }
@@ -288,9 +310,18 @@ export default function TargetGradePlanner({
     const fromInitialCf = extractCfTokenFromResult(initialResult)
     const storedCf = readPersistedCfToken(cfStorageKey)
     const validStoredCf =
-      storedCf && isCfTokenCompatibleWithResult(initialResult, storedCf) ? storedCf : null
+      !fromInitialCf &&
+      initialResult.status === 'carry-forward-selection-required' &&
+      storedCf &&
+      isCfTokenCompatibleWithResult(initialResult, storedCf)
+        ? storedCf
+        : null
 
-    if (storedCf && !validStoredCf) {
+    if (fromInitialCf) {
+      if (storedCf !== fromInitialCf) {
+        writePersistedCfToken(cfStorageKey, fromInitialCf)
+      }
+    } else if (storedCf && !validStoredCf) {
       writePersistedCfToken(cfStorageKey, null)
     }
 
@@ -512,8 +543,39 @@ export default function TargetGradePlanner({
         )}
       </div>
 
-      {result.status === 'available' || result.status === 'missing-weighting' ? (
+      {result.status === 'available' ||
+      result.status === 'missing-weighting' ||
+      result.status === 'impossible-target' ? (
         <>
+          {result.status === 'impossible-target' && (
+            <div
+              role="alert"
+              aria-labelledby="planner-impossible-heading"
+              style={{
+                padding: '14px 16px',
+                background: 'rgba(239, 68, 68, 0.08)',
+                border: '1px solid rgba(239, 68, 68, 0.3)',
+                borderRadius: 'var(--radius-md)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
+              <h3
+                id="planner-impossible-heading"
+                style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--danger)', margin: 0 }}
+              >
+                Target Mathematically Unavailable
+              </h3>
+              <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.45 }}>
+                {result.message}
+              </p>
+              <p style={{ fontSize: '0.78rem', color: 'var(--danger)', margin: 0, lineHeight: 1.4 }}>
+                Details: {result.reason}
+              </p>
+            </div>
+          )}
+
           {result.status === 'missing-weighting' && (
             <div
               role="alert"
@@ -533,6 +595,7 @@ export default function TargetGradePlanner({
 
           <TargetGradePlannerSummary
             summary={result.summary}
+            isImpossibleTarget={result.status === 'impossible-target'}
             onSelectSafetyMargin={handleSelectSafetyMargin}
             onSelectCarryForwardToken={handleSelectCarryForwardToken}
           />

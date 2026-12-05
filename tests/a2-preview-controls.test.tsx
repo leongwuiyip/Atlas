@@ -356,17 +356,12 @@ describe('A2 Preview Result & Exit Controls', () => {
       fireEvent.click(screen.getByRole('button', { name: /Record actual AS result/i }))
 
       const cfCheckbox = screen.getByLabelText(/Carry forward this AS mark to A2/i) as HTMLInputElement
-      expect(cfCheckbox.checked).toBe(false)
-
-      // Enter an unpublished year (2024) and check carry-forward to verify hint + server rejection preservation
-      fireEvent.change(screen.getByLabelText(/Score Obtained/i), { target: { value: '91' } })
-      fireEvent.change(screen.getByLabelText(/Score Maximum/i), { target: { value: '125' } })
-      fireEvent.change(screen.getByLabelText(/Exam Year/i), { target: { value: '2024' } })
-      expect(screen.getByText(/No published carry-forward evidence exists for May \/ June 2024/i)).toBeTruthy()
-
-      fireEvent.click(cfCheckbox)
       expect(cfCheckbox.checked).toBe(true)
 
+      // Enter an unpublished year (2024) while carry-forward is checked -> unlocks max, shows warning, rejects on submit
+      fireEvent.change(screen.getByLabelText(/Score Obtained/i), { target: { value: '91' } })
+      fireEvent.change(screen.getByLabelText(/Exam Year/i), { target: { value: '2024' } })
+      expect(screen.getByText(/No published carry-forward evidence exists for May \/ June 2024/i)).toBeTruthy()
       fireEvent.click(screen.getByRole('button', { name: /Save AS result/i }))
       await waitFor(() => {
         expect(screen.getByRole('alert').textContent).toContain('No published carry-forward evidence exists')
@@ -404,23 +399,24 @@ describe('A2 Preview Result & Exit Controls', () => {
       const seriesSelect = screen.getByLabelText(/Exam Series/i) as HTMLSelectElement
       const cfCheckbox = screen.getByLabelText(/Carry forward this AS mark to A2/i) as HTMLInputElement
 
-      // Unmatched initial year (2026) -> editable, default 100, no dangling aria-describedby
-      expect(maxInput.readOnly).toBe(false)
-      expect(maxInput.getAttribute('aria-describedby')).toBeNull()
-      expect(maxInput.value).toBe('100')
-
-      // Change to matched sitting (May / June 2025) and toggle carry-forward ON -> auto-fills and locks
-      fireEvent.change(yearInput, { target: { value: '2025' } })
-      fireEvent.click(cfCheckbox)
+      // Deterministic newest eligible sitting (Oct / Nov 2025) -> auto-filled and locked immediately
+      expect(seriesSelect.value).toBe('oct_nov')
+      expect(yearInput.value).toBe('2025')
       expect(cfCheckbox.checked).toBe(true)
-      expect(maxInput.value).toBe(String(max))
+      expect(maxInput.value).toBe(String(max + 5))
       expect(maxInput.readOnly).toBe(true)
       expect(maxInput.getAttribute('aria-readonly')).toBe('true')
       expect(maxInput.getAttribute('aria-describedby')).toBe('as-score-maximum-hint')
       const hintEl = document.getElementById('as-score-maximum-hint')
-      expect(hintEl?.textContent).toMatch(new RegExp(`Fixed to published carry-forward maximum \\(${max} marks\\)`, 'i'))
+      expect(hintEl?.textContent).toMatch(new RegExp(`Fixed to published carry-forward maximum \\(${max + 5} marks\\)`, 'i'))
 
-      // Switch to another eligible sitting (Oct / Nov 2025) -> updates locked maximum
+      // Switch to another eligible sitting (May / June 2025) -> updates locked maximum
+      fireEvent.change(seriesSelect, { target: { value: 'may_jun' } })
+      expect(maxInput.value).toBe(String(max))
+      expect(maxInput.readOnly).toBe(true)
+      expect(maxInput.getAttribute('aria-describedby')).toBe('as-score-maximum-hint')
+
+      // Switch back to Oct / Nov 2025 -> updates locked maximum
       fireEvent.change(seriesSelect, { target: { value: 'oct_nov' } })
       expect(maxInput.value).toBe(String(max + 5))
       expect(maxInput.readOnly).toBe(true)

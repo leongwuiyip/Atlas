@@ -7,6 +7,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { saveManualA2PreviewAsResult } from '@/lib/actions/route'
 import {
   findMatchingCarryForwardSitting,
+  pickDeterministicEligibleSitting,
   resolveOfficialMaximumState,
 } from '@/lib/subjects/carry-forward-maximum'
 import { invalidateSessionCache } from '@/lib/session-cache'
@@ -46,9 +47,17 @@ export default function AsResultModal({
   const router = useRouter()
   const isEditing = Boolean(editingResult)
 
-  const initialSeries: PaperSession = editingResult?.exam_series ?? 'may_jun'
-  const initialYear = String(editingResult?.exam_year ?? new Date().getFullYear())
-  const initialCarryForward = editingResult?.carry_forward ?? false
+  const defaultSitting = !editingResult
+    ? pickDeterministicEligibleSitting(eligibleCarryForwardSittings)
+    : null
+  const initialSeries: PaperSession =
+    editingResult?.exam_series ?? defaultSitting?.examSeries ?? 'may_jun'
+  const initialYear = String(
+    editingResult?.exam_year ?? defaultSitting?.examYear ?? new Date().getFullYear()
+  )
+  const initialCarryForward = editingResult
+    ? editingResult.carry_forward
+    : Boolean(defaultSitting)
   const initialResolution = resolveOfficialMaximumState(
     eligibleCarryForwardSittings,
     initialSeries,

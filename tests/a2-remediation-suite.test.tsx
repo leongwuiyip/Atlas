@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import RouteSetupSheet from '@/components/subjects/route-setup-sheet'
 import StageReadinessPanel from '@/components/subjects/stage-readiness-panel'
 import A2TransitionModal from '@/components/subjects/a2-transition-modal'
+import AsResultModal from '@/components/subjects/as-result-modal'
 import TargetGradePlanner from '@/components/subjects/target-grade-planner'
 import { weightedMark, type PlannerResult } from '@/lib/planner'
 import type { Subject, SubjectStageResult, UserSubject } from '@/types'
@@ -13,12 +14,14 @@ const {
   configureSubjectRoute,
   transitionToA2,
   deleteManualA2PreviewAsResult,
+  saveManualA2PreviewAsResult,
   getTargetGradePlan,
 } = vi.hoisted(() => ({
   routerRefresh: vi.fn(),
   configureSubjectRoute: vi.fn(),
   transitionToA2: vi.fn(),
   deleteManualA2PreviewAsResult: vi.fn(),
+  saveManualA2PreviewAsResult: vi.fn(),
   getTargetGradePlan: vi.fn(),
 }))
 
@@ -30,7 +33,7 @@ vi.mock('@/lib/actions/route', () => ({
   configureSubjectRoute,
   transitionToA2,
   deleteManualA2PreviewAsResult,
-  saveManualA2PreviewAsResult: vi.fn(),
+  saveManualA2PreviewAsResult,
   exitManualA2Preview: vi.fn(),
 }))
 
@@ -344,6 +347,149 @@ describe('DEFECT-04: StageReadinessPanel Overall Projection', () => {
     expect(screen.getByText('Grade A')).toBeTruthy()
     expect(screen.getByText(/Estimated combined 213\.7 \/ 250/)).toBeTruthy()
     expect(screen.queryByText(/calibration pending/i)).toBeNull()
+  })
+
+  it('displays calculated predicted grade and estimate alongside impossible-target warning, and keeps insufficient evidence unavailable', () => {
+    const baseImpossible: PlannerResult = {
+      status: 'impossible-target',
+      message: 'The requested target grade is mathematically impossible for this combination.',
+      reason: 'Target mark (137) exceeds the maximum possible score (125)',
+      summary: {
+        subjectId: mathSubject.id,
+        subjectName: 'Mathematics',
+        subjectCode: '9709',
+        colorHex: '#5B7FFF',
+        studyRoute: 'staged',
+        currentStage: 'a2',
+        targetGrade: 'A*',
+        officialCombinedTarget: weightedMark(227),
+        combinedMaximumMark: weightedMark(250),
+        estimatedCombinedMark: weightedMark(195.5),
+        marksStillNeeded: weightedMark(31.5),
+        latestComparableGrade: 'B',
+        rollingPredictedGrade: 'B',
+        perPaperAllocationEligible: true,
+        safetyMargin: { type: 'none' },
+        adjustedCombinedTarget: weightedMark(227),
+        resolvedOptionCode: 'GC',
+        isOptionResolved: true,
+        stagedBreakdown: {
+          kind: 'verified_official',
+          officialWeightedAsContribution: weightedMark(90),
+          remainingA2Required: weightedMark(137),
+          a2MaximumWeightedMark: weightedMark(125),
+          isMathematicallyPossible: false,
+        },
+        provenance: {
+          publicationId: 'pub-1',
+          examYear: 2026,
+          examSeries: 'june',
+          officialIndexUrl: 'https://example.com',
+          officialPdfUrl: 'https://example.com/9709.pdf',
+          officialPublishedOn: '2026-08-10',
+          publishedAt: '2026-08-10',
+          isFallback: false,
+          intendedYear: 2026,
+          intendedSeries: 'june',
+        },
+      },
+      paperPlans: [],
+    }
+
+    const { rerender } = render(
+      <StageReadinessPanel
+        enrollment={manualA2Enrollment}
+        subject={mathSubject}
+        asReadiness={40}
+        a2Readiness={20}
+        stageResults={[actualAsResult]}
+        plannerResult={baseImpossible}
+      />
+    )
+    expect(screen.getByText('Grade B')).toBeTruthy()
+    expect(screen.getByText(/Estimated combined 195.5 \/ 250\. Selected target grade is mathematically unavailable\./i)).toBeTruthy()
+
+    rerender(
+      <StageReadinessPanel
+        enrollment={manualA2Enrollment}
+        subject={mathSubject}
+        asReadiness={40}
+        a2Readiness={20}
+        stageResults={[actualAsResult]}
+        plannerResult={{
+          ...baseImpossible,
+          summary: {
+            ...baseImpossible.summary,
+            estimatedCombinedMark: null,
+            marksStillNeeded: null,
+            rollingPredictedGrade: null,
+            estimatedCombinedUnavailableReason: 'Log at least 2 comparable attempts for each required paper to calculate rolling grade',
+          },
+        }}
+      />
+    )
+    expect(screen.getByText('Target mathematically unavailable')).toBeTruthy()
+    expect(screen.getByText(/Log at least 2 comparable attempts/i)).toBeTruthy()
+  })
+})
+
+describe('AsResultModal deterministic defaults & editing preservation', () => {
+  it('defaults new Mathematics result to supported 2025 sitting with fixed 125, preserves edit state, and disables unsupported sitting', async () => {
+    const { rerender } = render(
+      <AsResultModal
+        isOpen={true}
+        onClose={vi.fn()}
+        enrollment={manualA2Enrollment}
+        subject={mathSubject}
+        eligibleCarryForwardSittings={[
+          { examSeries: 'may_jun', examYear: 2025, maximumMark: 125 },
+          { examSeries: 'oct_nov', examYear: 2025, maximumMark: 125 },
+        ]}
+      />
+    )
+
+    expect((screen.getByLabelText('Exam Series') as HTMLSelectElement).value).toBe('oct_nov')
+    expect((screen.getByLabelText('Exam Year') as HTMLInputElement).value).toBe('2025')
+    const maxInput = screen.getByLabelText('Score Maximum') as HTMLInputElement
+    expect(maxInput.value).toBe('125')
+    expect(maxInput.readOnly).toBe(true)
+    expect((screen.getByRole('checkbox', { name: /Carry forward/i }) as HTMLInputElement).checked).toBe(true)
+
+    saveManualA2PreviewAsResult.mockResolvedValueOnce({
+      error: 'No published carry-forward evidence exists for Feb / Mar 2025',
+    })
+    fireEvent.change(screen.getByLabelText('Score Obtained'), { target: { value: '91' } })
+    fireEvent.change(screen.getByLabelText('Exam Series'), { target: { value: 'feb_mar' } })
+    expect(maxInput.readOnly).toBe(false)
+    expect(screen.getByText(/No published carry-forward evidence exists for/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save AS result' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('No published carry-forward evidence exists')
+
+    rerender(
+      <AsResultModal
+        key="edit-mode"
+        isOpen={true}
+        onClose={vi.fn()}
+        enrollment={manualA2Enrollment}
+        subject={mathSubject}
+        editingResult={{
+          ...actualAsResult,
+          exam_series: 'oct_nov',
+          exam_year: 2025,
+          carry_forward: false,
+          score_obtained: 92,
+          score_maximum: 100,
+        }}
+        eligibleCarryForwardSittings={[
+          { examSeries: 'may_jun', examYear: 2025, maximumMark: 125 },
+          { examSeries: 'oct_nov', examYear: 2025, maximumMark: 125 },
+        ]}
+      />
+    )
+    expect((screen.getByLabelText('Exam Series') as HTMLSelectElement).value).toBe('oct_nov')
+    expect((screen.getByLabelText('Exam Year') as HTMLInputElement).value).toBe('2025')
+    expect((screen.getByLabelText('Score Maximum') as HTMLInputElement).value).toBe('100')
+    expect((screen.getByRole('checkbox', { name: /Carry forward/i }) as HTMLInputElement).checked).toBe(false)
   })
 })
 

@@ -1239,3 +1239,119 @@ describe('getTargetGradePlan automatic owned carry-forward resolution', () => {
     expect(res.status).toBe('query-failure')
   })
 })
+
+describe('getTargetGradePlan impossible-target rich result (live-smoke scenario)', () => {
+  it('retains paperPlans, AS contribution, combined estimate, and rolling grade while withholding achievable paper targets', async () => {
+    const spec = STAGED_ROUTES[2] // 9709 stats_double: June 2025 (83), Nov 2025 (93)
+    const selectedVariants: Record<string, string> = {}
+    for (const p of spec.a2PaperNums) {
+      selectedVariants[uuidv5Oid(`sp-${spec.subjectCode}-${p}`)] = spec.exactVariants[p]
+    }
+    const juneCfToken = spec.juneKey.split(',').at(-1)!
+    const subjId = uuidv5Oid(`subj-${spec.subjectCode}`)
+
+    const { enrollmentId } = setupMockForStagedRoute(spec, 'A*', {
+      stageResults: [
+        {
+          id: 'sr-smoke-june',
+          user_subject_id: `us-${spec.subjectCode}-${spec.routeKey}`,
+          stage: 'as',
+          result_type: 'actual',
+          score_obtained: 90,
+          score_maximum: 125,
+          exam_series: 'may_jun',
+          exam_year: 2025,
+          carry_forward: true,
+        },
+      ],
+      pastPapers: [
+        {
+          id: 'pp-35-mj',
+          subject_id: subjId,
+          subject_paper_id: uuidv5Oid(`sp-${spec.subjectCode}-3`),
+          paper_number: 35,
+          year: 2025,
+          session: 'may_jun',
+          stage: 'a2',
+          attempted_at: '2026-12-01',
+          created_at: '2026-12-01T00:00:00Z',
+          score_raw: 62,
+          score_max: 75,
+        },
+        {
+          id: 'pp-35-on',
+          subject_id: subjId,
+          subject_paper_id: uuidv5Oid(`sp-${spec.subjectCode}-3`),
+          paper_number: 35,
+          year: 2025,
+          session: 'oct_nov',
+          stage: 'a2',
+          attempted_at: '2026-12-02',
+          created_at: '2026-12-02T00:00:00Z',
+          score_raw: 64,
+          score_max: 75,
+        },
+        {
+          id: 'pp-65-mj',
+          subject_id: subjId,
+          subject_paper_id: uuidv5Oid(`sp-${spec.subjectCode}-6`),
+          paper_number: 65,
+          year: 2025,
+          session: 'may_jun',
+          stage: 'a2',
+          attempted_at: '2026-12-03',
+          created_at: '2026-12-03T00:00:00Z',
+          score_raw: 40,
+          score_max: 50,
+        },
+        {
+          id: 'pp-65-on',
+          subject_id: subjId,
+          subject_paper_id: uuidv5Oid(`sp-${spec.subjectCode}-6`),
+          paper_number: 65,
+          year: 2025,
+          session: 'oct_nov',
+          stage: 'a2',
+          attempted_at: '2026-12-04',
+          created_at: '2026-12-04T00:00:00Z',
+          score_raw: 44,
+          score_max: 50,
+        },
+      ],
+    })
+    expect(enrollmentId).toBe(`us-${spec.subjectCode}-${spec.routeKey}`)
+
+    const res = await getTargetGradePlan(subjId, {
+      selectedVariants,
+      selectedCarryForwardToken: juneCfToken,
+    })
+
+    expect(res.status).toBe('impossible-target')
+    if (res.status === 'impossible-target') {
+      expect(res.summary.stagedBreakdown?.kind).toBe('verified_official')
+      if (res.summary.stagedBreakdown?.kind === 'verified_official') {
+        expect(res.summary.stagedBreakdown.officialWeightedAsContribution).toBe(90)
+        expect(res.summary.stagedBreakdown.a2MaximumWeightedMark).toBe(125)
+        expect(res.summary.stagedBreakdown.remainingA2Required).toBeGreaterThan(125)
+        expect(res.summary.stagedBreakdown.isMathematicallyPossible).toBe(false)
+      }
+      // AS contribution included exactly once: combined = 90 + sum(A2 weighted baselines)
+      const expectedA2Weighted = res.paperPlans.reduce(
+        (sum, pp) => sum + (pp.evidence.recencyWeightedBaseline ?? 0) * (pp.officialWeightingFactor ?? 0),
+        0
+      )
+      expect(res.summary.estimatedCombinedMark).toBeCloseTo(90 + expectedA2Weighted, 1)
+      expect(res.summary.rollingPredictedGrade).not.toBeNull()
+      expect(res.paperPlans).toHaveLength(2)
+      for (const pp of res.paperPlans) {
+        expect(pp.requiredMark).toBeNull()
+        expect(pp.requiredMarkWithSafetyMargin).toBeNull()
+        expect(pp.isAllocationAvailable).toBe(false)
+        expect(pp.allocationUnavailableReason).toBeTruthy()
+        expect(pp.evidence.hasSufficientSample).toBe(true)
+        expect(pp.evidence.recencyWeightedBaseline).not.toBeNull()
+        expect(pp.availableVariants.length).toBeGreaterThan(0)
+      }
+    }
+  })
+})

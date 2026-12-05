@@ -11,12 +11,14 @@ import CarryForwardSittingSelector from './carry-forward-sitting-selector'
 
 interface Props {
   readonly summary: SubjectLevelPlanSummary
+  readonly isImpossibleTarget?: boolean
   readonly onSelectSafetyMargin: (margin: SafetyMarginOption) => void
   readonly onSelectCarryForwardToken?: (rawCarryForwardToken: string) => void
 }
 
 export default function TargetGradePlannerSummary({
   summary,
+  isImpossibleTarget = false,
   onSelectSafetyMargin,
   onSelectCarryForwardToken,
 }: Props) {
@@ -313,8 +315,12 @@ export default function TargetGradePlannerSummary({
                 </span>
               ) : (
                 <span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{marksStillNeeded}</strong> marks
-                  still needed
+                  <strong style={{ color: isImpossibleTarget || stagedBreakdown?.isMathematicallyPossible === false ? 'var(--danger)' : 'var(--text-primary)' }}>
+                    {marksStillNeeded}
+                  </strong>{' '}
+                  marks still needed
+                  {(isImpossibleTarget || stagedBreakdown?.isMathematicallyPossible === false) &&
+                    ' (exceeds achievable remaining capacity)'}
                 </span>
               )
             ) : (

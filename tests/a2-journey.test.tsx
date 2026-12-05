@@ -254,6 +254,212 @@ describe('TargetGradePlanner genuine refresh lifecycle & race protection', () =>
     expect(await screen.findByText('218.7')).toBeTruthy()
   })
 
+  it('renders rich evidence, switching, and persistence for impossible-target results', async () => {
+    const impossibleJune: Extract<PlannerResult, { status: 'impossible-target' }> = {
+      status: 'impossible-target',
+      message: 'The requested target grade is mathematically impossible for this combination.',
+      reason: 'Target mark (137) exceeds the maximum possible score (125)',
+      summary: {
+        ...resolvedJunePlan.summary,
+        officialCombinedTarget: weightedMark(227),
+        combinedMaximumMark: weightedMark(250),
+        estimatedCombinedMark: weightedMark(195.5),
+        marksStillNeeded: weightedMark(31.5),
+        rollingPredictedGrade: 'B',
+        stagedBreakdown: {
+          kind: 'verified_official',
+          officialWeightedAsContribution: weightedMark(90),
+          remainingA2Required: weightedMark(137),
+          a2MaximumWeightedMark: weightedMark(125),
+          isMathematicallyPossible: false,
+        },
+      },
+      paperPlans: [
+        {
+          subjectPaperId: 'sp-p3',
+          componentPaperNumber: 3,
+          componentName: 'Pure Mathematics 3',
+          stage: 'a2',
+          targetVariantChoice: '35',
+          availableVariants: [
+            { variantCode: '35', label: 'Variant 35' } as never,
+            { variantCode: '31', label: 'Variant 31' } as never,
+          ],
+          rawMaximumMark: 75 as never,
+          officialWeightingFactor: 1 as never,
+          requiredMark: null,
+          requiredMarkWithSafetyMargin: null,
+          isAllocationAvailable: false,
+          allocationUnavailableReason: 'Target mark (137) exceeds the maximum possible score (125)',
+          evidence: {
+            attemptCount: 2,
+            hasSufficientSample: true,
+            latestNormalizedScore: 64 as never,
+            unweightedLifetimeAverage: 63 as never,
+            recencyWeightedBaseline: 63.3 as never,
+            latestGap: null,
+            lifetimeAverageGap: null,
+            baselineGap: null,
+            variability: null,
+            recentAttempts: [],
+          } as never,
+        } as never,
+      ],
+    }
+
+    const impossibleNov: Extract<PlannerResult, { status: 'impossible-target' }> = {
+      ...impossibleJune,
+      reason: 'Target mark (131) exceeds the maximum possible score (125)',
+      summary: {
+        ...impossibleJune.summary,
+        estimatedCombinedMark: weightedMark(201.5),
+        marksStillNeeded: weightedMark(25.5),
+        selectedCarryForwardOption: cfRequiredResult.options[1],
+        stagedBreakdown: {
+          kind: 'verified_official',
+          officialWeightedAsContribution: weightedMark(96),
+          remainingA2Required: weightedMark(131),
+          a2MaximumWeightedMark: weightedMark(125),
+          isMathematicallyPossible: false,
+        },
+      },
+    }
+
+    const { unmount } = render(
+      <TargetGradePlanner
+        subjectId={mathSubject.id}
+        subjectColor="#5B7FFF"
+        accountScope="acct-imp"
+        initialResult={impossibleJune}
+      />
+    )
+
+    expect(screen.getByText('Target Mathematically Unavailable')).toBeTruthy()
+    expect(screen.getByText('195.5')).toBeTruthy()
+    expect(screen.getByText(/exceeds achievable remaining capacity/i)).toBeTruthy()
+    expect(screen.getByText('Rolling Predicted Grade')).toBeTruthy()
+    expect(screen.getByText('B')).toBeTruthy()
+    expect(screen.getByText('Pure Mathematics 3')).toBeTruthy()
+    expect(screen.getAllByText(/Target mark \(137\) exceeds/i).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByRole('button', { name: /31/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /35/i })).toBeTruthy()
+
+    getTargetGradePlan.mockResolvedValueOnce(impossibleNov)
+    fireEvent.click(screen.getByRole('radio', { name: /November 2025 AS result/i }))
+    await waitFor(() =>
+      expect(getTargetGradePlan).toHaveBeenCalledWith(
+        mathSubject.id,
+        expect.objectContaining({ selectedCarryForwardToken: '93' })
+      )
+    )
+    expect(window.localStorage.getItem(`atlas_planner_cf_v1:acct-imp:${mathSubject.id}`)).toBe('93')
+    await waitFor(() => expect(screen.getByText('201.5')).toBeTruthy())
+
+    unmount()
+    getTargetGradePlan.mockClear()
+    getTargetGradePlan.mockResolvedValueOnce(impossibleNov)
+    render(
+      <TargetGradePlanner
+        subjectId={mathSubject.id}
+        subjectColor="#5B7FFF"
+        accountScope="acct-imp"
+        initialResult={cfRequiredResult}
+      />
+    )
+    await waitFor(() =>
+      expect(getTargetGradePlan).toHaveBeenCalledWith(
+        mathSubject.id,
+        expect.objectContaining({ selectedCarryForwardToken: '93' })
+      )
+    )
+    expect(await screen.findByText('201.5')).toBeTruthy()
+  })
+
+  it('gives authoritative server-selected June token precedence over stored November token on mount and same-subject prop update', async () => {
+    const impossibleJune: Extract<PlannerResult, { status: 'impossible-target' }> = {
+      status: 'impossible-target',
+      message: 'The requested target grade is mathematically impossible for this combination.',
+      reason: 'Target mark (137) exceeds the maximum possible score (125)',
+      summary: {
+        ...resolvedJunePlan.summary,
+        officialCombinedTarget: weightedMark(227),
+        combinedMaximumMark: weightedMark(250),
+        estimatedCombinedMark: weightedMark(195.5),
+        marksStillNeeded: weightedMark(31.5),
+        rollingPredictedGrade: 'B',
+        stagedBreakdown: {
+          kind: 'verified_official',
+          officialWeightedAsContribution: weightedMark(90),
+          remainingA2Required: weightedMark(137),
+          a2MaximumWeightedMark: weightedMark(125),
+          isMathematicallyPossible: false,
+        },
+      },
+      paperPlans: [],
+    }
+    const impossibleNov: Extract<PlannerResult, { status: 'impossible-target' }> = {
+      ...impossibleJune,
+      summary: {
+        ...impossibleJune.summary,
+        estimatedCombinedMark: weightedMark(201.5),
+        selectedCarryForwardOption: cfRequiredResult.options[1],
+      },
+    }
+
+    // 1. Mount / refresh direction: stored '93', server returns authoritative June '83'
+    const key = `atlas_planner_cf_v1:acct-del:${mathSubject.id}`
+    window.localStorage.setItem(key, '93')
+    getTargetGradePlan.mockClear()
+
+    const { unmount } = render(
+      <TargetGradePlanner
+        subjectId={mathSubject.id}
+        subjectColor="#5B7FFF"
+        accountScope="acct-del"
+        initialResult={impossibleJune}
+      />
+    )
+
+    expect(getTargetGradePlan).not.toHaveBeenCalled()
+    expect(screen.getByText('195.5')).toBeTruthy()
+    expect(screen.getByText(/User-Recorded Weighted AS Mark/i)).toBeTruthy()
+    expect((screen.getByRole('radio', { name: /June 2025 AS result/i }) as HTMLInputElement).checked).toBe(true)
+    expect(window.localStorage.getItem(key)).toBe('83')
+    unmount()
+
+    // 2. Same-subject prop-update direction: user selected '93', then parent refreshes with authoritative June '83'
+    window.localStorage.removeItem(key)
+    const { rerender } = render(
+      <TargetGradePlanner
+        subjectId={mathSubject.id}
+        subjectColor="#5B7FFF"
+        accountScope="acct-del"
+        initialResult={cfRequiredResult}
+      />
+    )
+
+    getTargetGradePlan.mockResolvedValueOnce(impossibleNov)
+    fireEvent.click(screen.getByRole('radio', { name: /November 2025 AS result/i }))
+    await waitFor(() => expect(screen.getByText('201.5')).toBeTruthy())
+    expect(window.localStorage.getItem(key)).toBe('93')
+
+    getTargetGradePlan.mockClear()
+    rerender(
+      <TargetGradePlanner
+        subjectId={mathSubject.id}
+        subjectColor="#5B7FFF"
+        accountScope="acct-del"
+        initialResult={impossibleJune}
+      />
+    )
+
+    expect(getTargetGradePlan).not.toHaveBeenCalled()
+    expect(screen.getByText('195.5')).toBeTruthy()
+    expect(screen.getByText(/User-Recorded Weighted AS Mark/i)).toBeTruthy()
+    expect((screen.getByRole('radio', { name: /June 2025 AS result/i }) as HTMLInputElement).checked).toBe(true)
+    expect(window.localStorage.getItem(key)).toBe('83')
+  })
+
   it('ignores and prunes incompatible/stale/different-account tokens', () => {
     window.localStorage.setItem(`atlas_planner_cf_v1:acct-1:${mathSubject.id}`, '999')
     window.localStorage.setItem(`atlas_planner_cf_v1:acct-2:${mathSubject.id}`, '83')
@@ -331,7 +537,8 @@ describe('Full AS -> A2 User Journey (Actual UI Interactions)', () => {
     fireEvent.change(screen.getByLabelText('Score Obtained'), { target: { value: '110' } })
     fireEvent.change(screen.getByLabelText('Exam Series'), { target: { value: 'may_jun' } })
     fireEvent.change(screen.getByLabelText('Exam Year'), { target: { value: '2025' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: /Carry forward/i }))
+    const cfCheckbox = screen.getByRole('checkbox', { name: /Carry forward/i }) as HTMLInputElement
+    expect(cfCheckbox.checked).toBe(true)
     expect((screen.getByLabelText('Score Maximum') as HTMLInputElement).value).toBe('125')
     fireEvent.click(screen.getByRole('button', { name: 'Save AS result' }))
     await waitFor(() =>
@@ -371,7 +578,7 @@ describe('Full AS -> A2 User Journey (Actual UI Interactions)', () => {
     fireEvent.change(screen.getByLabelText('Score Obtained'), { target: { value: '115' } })
     fireEvent.change(screen.getByLabelText('Exam Series'), { target: { value: 'oct_nov' } })
     fireEvent.change(screen.getByLabelText('Exam Year'), { target: { value: '2025' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: /Carry forward/i }))
+    expect((screen.getByRole('checkbox', { name: /Carry forward/i }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Save AS result' }))
     await waitFor(() =>
       expect(saveManualA2PreviewAsResult).toHaveBeenLastCalledWith({
@@ -411,7 +618,7 @@ describe('Full AS -> A2 User Journey (Actual UI Interactions)', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Temporary delete error')
 
     deleteManualA2PreviewAsResult.mockResolvedValueOnce({ success: true, deletedId: novSitting.id })
-    fireEvent.click(screen.getByRole('button', { name: 'Delete result' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete result' }))
     await waitFor(() =>
       expect(deleteManualA2PreviewAsResult).toHaveBeenLastCalledWith({
         userSubjectId: manualNoResult.id,

@@ -1606,7 +1606,7 @@ export const getTargetGradePlan = cache(
         let isPaperAllocationAvailable = false
         let allocationUnavailableReason: string | undefined = undefined
 
-        if (isAllocationEligible && baseAllocation && marginAllocation) {
+        if (isAllocationEligible && baseAllocation && marginAllocation && !isTargetImpossible) {
           requiredRaw =
             baseAllocation.roundedPaperTargets.get(comp.subjectPaperId) ??
             comp.targetGradeFloorMark
@@ -1616,14 +1616,16 @@ export const getTargetGradePlan = cache(
           isPaperAllocationAvailable = requiredRaw !== null
         } else {
           isPaperAllocationAvailable = false
-          allocationUnavailableReason =
-            paperVariantErrors.get(comp.subjectPaperId) ??
-            (overallThresholdUnavailableReason ??
-              (hasMissingWeighting
-                ? 'Missing official Cambridge weighting'
-                : hasMissingFloorOrMax
-                ? 'Missing official threshold or maximum mark'
-                : 'Per-paper allocation unavailable'))
+          allocationUnavailableReason = isTargetImpossible
+            ? (baseAllocation?.impossibleReason ??
+              'Selected target exceeds the remaining achievable capacity.')
+            : paperVariantErrors.get(comp.subjectPaperId) ??
+              (overallThresholdUnavailableReason ??
+                (hasMissingWeighting
+                  ? 'Missing official Cambridge weighting'
+                  : hasMissingFloorOrMax
+                  ? 'Missing official threshold or maximum mark'
+                  : 'Per-paper allocation unavailable'))
         }
 
         if (evidence.recencyWeightedBaseline !== null && comp.officialWeightingFactor) {
@@ -1823,6 +1825,7 @@ export const getTargetGradePlan = cache(
         return {
           status: 'impossible-target',
           summary,
+          paperPlans,
           message: 'The requested target grade is mathematically impossible for this combination.',
           reason:
             baseAllocation.impossibleReason ??

@@ -85,12 +85,32 @@ function resolveOverallProjectionDisplay(
         detail: 'Choose your carried AS sitting in Threshold Planner',
         isPositive: false,
       }
-    case 'impossible-target':
+    case 'impossible-target': {
+      const { summary } = plannerResult
+      const isProvisional = summary.stagedBreakdown?.kind === 'estimated_halfway'
+      if (summary.rollingPredictedGrade !== null) {
+        const markText =
+          summary.estimatedCombinedMark !== null && summary.combinedMaximumMark !== null
+            ? `${summary.estimatedCombinedMark} / ${summary.combinedMaximumMark}`
+            : null
+        return {
+          headline: isProvisional
+            ? `Grade ${summary.rollingPredictedGrade} (Provisional Atlas Estimate)`
+            : `Grade ${summary.rollingPredictedGrade}`,
+          detail: markText
+            ? `Estimated combined ${markText}. Selected target grade is mathematically unavailable.`
+            : 'Selected target grade is mathematically unavailable.',
+          isPositive: false,
+        }
+      }
       return {
         headline: 'Target mathematically unavailable',
-        detail: plannerResult.message,
+        detail:
+          summary.estimatedCombinedUnavailableReason ??
+          plannerResult.message,
         isPositive: false,
       }
+    }
     case 'no-target-grade':
       return {
         headline: 'Projection unavailable',

@@ -262,6 +262,7 @@ export type PlannerResult =
   | {
       readonly status: 'impossible-target'
       readonly summary: SubjectLevelPlanSummary
+      readonly paperPlans: readonly PaperPlanResult[]
       readonly message: string
       readonly reason: string
     }
