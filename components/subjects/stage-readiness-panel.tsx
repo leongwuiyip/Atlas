@@ -138,13 +138,15 @@ const SESSION_MAP: Record<string, string> = {
   feb_mar: 'Feb/Mar',
 }
 
+const EMPTY_STAGE_RESULTS: SubjectStageResult[] = []
+
 export default function StageReadinessPanel({
   enrollment,
   subject,
   asReadiness,
   a2Readiness,
   paperSelections = [],
-  stageResults = [],
+  stageResults = EMPTY_STAGE_RESULTS,
   eligibleCarryForwardSittings = [],
   eligibleCarryForwardSittingsByRoute = {},
   plannerResult = null,
@@ -155,6 +157,27 @@ export default function StageReadinessPanel({
   const [showExitPreviewDialog, setShowExitPreviewDialog] = useState(false)
   const [showDeleteResultDialog, setShowDeleteResultDialog] = useState(false)
   const [selectedActualId, setSelectedActualId] = useState<string | null>(null)
+  const [syncedEnrollment, setSyncedEnrollment] = useState<UserSubject>(enrollment)
+  const [prevEnrollment, setPrevEnrollment] = useState<UserSubject>(enrollment)
+  const [syncedStageResults, setSyncedStageResults] = useState<SubjectStageResult[]>(stageResults)
+  const [prevStageResults, setPrevStageResults] = useState<SubjectStageResult[]>(stageResults)
+  const [prevPlannerResult, setPrevPlannerResult] = useState<PlannerResult | null | undefined>(plannerResult)
+  const [pendingProjectionRefresh, setPendingProjectionRefresh] = useState(false)
+
+  if (prevEnrollment !== enrollment) {
+    setPrevEnrollment(enrollment)
+    setSyncedEnrollment(enrollment)
+    setPendingProjectionRefresh(false)
+  }
+  if (prevStageResults !== stageResults) {
+    setPrevStageResults(stageResults)
+    setSyncedStageResults(stageResults)
+    setPendingProjectionRefresh(false)
+  }
+  if (prevPlannerResult !== plannerResult) {
+    setPrevPlannerResult(plannerResult)
+    setPendingProjectionRefresh(false)
+  }
 
   const recordTriggerRef = useRef<HTMLButtonElement>(null)
   const editTriggerRef = useRef<HTMLButtonElement>(null)
@@ -162,7 +185,7 @@ export default function StageReadinessPanel({
   const deleteTriggerRef = useRef<HTMLButtonElement>(null)
   const exitPreviewTriggerRef = useRef<HTMLButtonElement>(null)
 
-  const { study_route: route, current_stage: stage } = enrollment
+  const { study_route: route, current_stage: stage } = syncedEnrollment
   const isUnconfirmed = route === 'unconfirmed'
   const isAsOnly = route === 'as_only'
   const isStagedAs = route === 'staged' && stage === 'as'
@@ -171,16 +194,28 @@ export default function StageReadinessPanel({
   const isManualA2Preview =
     route === 'staged' &&
     stage === 'a2' &&
-    enrollment.a2_unlock_method === 'manual'
+    syncedEnrollment.a2_unlock_method === 'manual'
 
   const { actualResults, primaryResult: asResult } = selectAsStageResults(
-    stageResults,
+    syncedStageResults,
     selectedActualId
   )
   const selectedActualResult =
     actualResults.find((r) => r.id === selectedActualId) ?? actualResults[0] ?? null
   const canExitManualPreview = isManualA2Preview && actualResults.length === 0
-  const projectionDisplay = resolveOverallProjectionDisplay(plannerResult)
+  const projectionDisplay = pendingProjectionRefresh
+    ? actualResults.length === 0
+      ? {
+          headline: 'Select carried AS sitting',
+          detail: 'Choose your carried AS sitting in Threshold Planner',
+          isPositive: false,
+        }
+      : {
+          headline: 'Updating projection...',
+          detail: 'Recomputing from updated AS result',
+          isPositive: false,
+        }
+    : resolveOverallProjectionDisplay(plannerResult)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -586,7 +621,7 @@ export default function StageReadinessPanel({
         <A2TransitionModal
           isOpen={showA2Modal}
           onClose={() => setShowA2Modal(false)}
-          enrollment={enrollment}
+          enrollment={syncedEnrollment}
           subject={subject}
           paperSelections={paperSelections}
           eligibleCarryForwardSittings={eligibleCarryForwardSittings}
@@ -598,7 +633,7 @@ export default function StageReadinessPanel({
         <RouteSetupSheet
           isOpen={showRouteModal}
           onClose={() => setShowRouteModal(false)}
-          enrollment={enrollment}
+          enrollment={syncedEnrollment}
           subject={subject}
           initialPaperSelections={paperSelections}
           hasActualAsResult={actualResults.length > 0}
@@ -609,10 +644,20 @@ export default function StageReadinessPanel({
         <AsResultModal
           isOpen={true}
           onClose={() => setAsResultOpener(null)}
-          enrollment={enrollment}
+          enrollment={syncedEnrollment}
           subject={subject}
           editingResult={asResultOpener === 'edit' ? selectedActualResult : null}
           eligibleCarryForwardSittings={eligibleCarryForwardSittings}
+          onSaved={(savedResult) => {
+            setSyncedStageResults((prev) => {
+              const exists = prev.some((r) => r.id === savedResult.id)
+              return exists
+                ? prev.map((r) => (r.id === savedResult.id ? savedResult : r))
+                : [...prev, savedResult]
+            })
+            setSelectedActualId(savedResult.id)
+            setPendingProjectionRefresh(true)
+          }}
           returnFocusRef={
             asResultOpener === 'edit'
               ? editTriggerRef
@@ -627,8 +672,17 @@ export default function StageReadinessPanel({
         <ExitA2PreviewDialog
           isOpen={showExitPreviewDialog}
           onClose={() => setShowExitPreviewDialog(false)}
-          enrollment={enrollment}
+          enrollment={syncedEnrollment}
           subject={subject}
+          onExited={() => {
+            setSyncedEnrollment((prev) => ({
+              ...prev,
+              current_stage: 'as',
+              a2_unlock_method: null,
+              a2_unlocked_at: null,
+            }))
+            setPendingProjectionRefresh(true)
+          }}
           returnFocusRef={exitPreviewTriggerRef}
         />
       )}
@@ -637,14 +691,16 @@ export default function StageReadinessPanel({
         <DeleteAsResultDialog
           isOpen={showDeleteResultDialog}
           onClose={() => setShowDeleteResultDialog(false)}
-          enrollment={enrollment}
+          enrollment={syncedEnrollment}
           subject={subject}
           result={selectedActualResult}
           isFinalActualResult={actualResults.length === 1}
           onDeleted={(deletedId) => {
+            setSyncedStageResults((prev) => prev.filter((r) => r.id !== deletedId))
             if (selectedActualId === deletedId) {
               setSelectedActualId(null)
             }
+            setPendingProjectionRefresh(true)
           }}
           returnFocusRef={deleteTriggerRef}
         />

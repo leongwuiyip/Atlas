@@ -13,6 +13,7 @@ interface Props {
   onClose: () => void
   enrollment: UserSubject
   subject: Subject
+  onExited?: () => void
   returnFocusRef?: React.RefObject<HTMLElement | null>
 }
 
@@ -21,6 +22,7 @@ export default function ExitA2PreviewDialog({
   onClose,
   enrollment,
   subject,
+  onExited,
   returnFocusRef,
 }: Props) {
   const router = useRouter()
@@ -34,6 +36,7 @@ export default function ExitA2PreviewDialog({
       if (res.error) {
         setError(res.error)
       } else {
+        onExited?.()
         invalidateSessionCache(enrollment.subject_id)
         router.refresh()
         onClose()

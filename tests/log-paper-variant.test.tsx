@@ -154,4 +154,39 @@ describe('LogPaperModal variant selector', () => {
       variant: 2,
     })
   })
+
+  it('preserves Got = 10 when entered before raising Max = 15 and rejects submission if still over max', async () => {
+    logPaper.mockResolvedValue({ error: null })
+    render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
+    const next = await waitForStep1Ready()
+    fireEvent.click(next)
+
+    const gotInput = screen.getByLabelText('Question 1 marks obtained') as HTMLInputElement
+    const maxInput = screen.getByLabelText('Question 1 marks available') as HTMLInputElement
+    expect(maxInput.value).toBe('1')
+
+    // Enter Got = 10 before raising Max -> preserved as 10 and flagged invalid
+    fireEvent.change(gotInput, { target: { value: '10' } })
+    expect(gotInput.value).toBe('10')
+    expect(gotInput.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText(/Q1: marks obtained \(10\) exceeds max marks \(1\)\./i)).toBeTruthy()
+
+    // Submitting while Got > Max is rejected without calling logPaper
+    fireEvent.click(screen.getByRole('button', { name: 'Save Paper' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Q1: marks obtained exceeds max marks')
+    expect(logPaper).not.toHaveBeenCalled()
+
+    // Raise Max = 15 -> Got = 10 remains preserved and becomes valid
+    fireEvent.change(maxInput, { target: { value: '15' } })
+    expect(gotInput.value).toBe('10')
+    expect(gotInput.getAttribute('aria-invalid')).toBe('false')
+    expect(screen.queryByText(/exceeds max marks/i)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Paper' }))
+    await waitFor(() => expect(logPaper).toHaveBeenCalledTimes(1))
+    expect(logPaper.mock.calls[0][0].questions[0]).toMatchObject({
+      marksObtained: 10,
+      marksAvailable: 15,
+    })
+  })
 })

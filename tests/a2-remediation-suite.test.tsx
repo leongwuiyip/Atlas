@@ -6,7 +6,8 @@ import StageReadinessPanel from '@/components/subjects/stage-readiness-panel'
 import A2TransitionModal from '@/components/subjects/a2-transition-modal'
 import AsResultModal from '@/components/subjects/as-result-modal'
 import TargetGradePlanner from '@/components/subjects/target-grade-planner'
-import { weightedMark, type PlannerResult } from '@/lib/planner'
+import TargetGradePlannerPaperCard from '@/components/subjects/target-grade-planner-paper-card'
+import { weightedMark, type PaperPlanResult, type PlannerResult } from '@/lib/planner'
 import type { Subject, SubjectStageResult, UserSubject } from '@/types'
 
 const {
@@ -15,6 +16,7 @@ const {
   transitionToA2,
   deleteManualA2PreviewAsResult,
   saveManualA2PreviewAsResult,
+  exitManualA2Preview,
   getTargetGradePlan,
 } = vi.hoisted(() => ({
   routerRefresh: vi.fn(),
@@ -22,6 +24,7 @@ const {
   transitionToA2: vi.fn(),
   deleteManualA2PreviewAsResult: vi.fn(),
   saveManualA2PreviewAsResult: vi.fn(),
+  exitManualA2Preview: vi.fn(),
   getTargetGradePlan: vi.fn(),
 }))
 
@@ -34,7 +37,7 @@ vi.mock('@/lib/actions/route', () => ({
   transitionToA2,
   deleteManualA2PreviewAsResult,
   saveManualA2PreviewAsResult,
-  exitManualA2Preview: vi.fn(),
+  exitManualA2Preview,
 }))
 
 vi.mock('@/lib/actions/target-planner', () => ({
@@ -555,5 +558,228 @@ describe('DEFECT-05: TargetGradePlanner sitting persistence across refresh', () 
         selectedCarryForwardToken: '83',
       })
     )
+  })
+})
+
+describe('Immediate post-mutation UI reconciliation without reload', () => {
+  it('reconciles save, edit, multi-sitting delete, final delete, and exit preview immediately without rerender', async () => {
+    const savedJune: SubjectStageResult = {
+      ...actualAsResult,
+      id: 'sr-june-rec',
+      score_obtained: 90,
+      score_maximum: 125,
+      exam_series: 'may_jun',
+      exam_year: 2025,
+      carry_forward: true,
+    }
+    const editedJune: SubjectStageResult = {
+      ...savedJune,
+      score_obtained: 95,
+    }
+    const savedNov: SubjectStageResult = {
+      ...actualAsResult,
+      id: 'sr-nov-rec',
+      score_obtained: 96,
+      score_maximum: 125,
+      exam_series: 'oct_nov',
+      exam_year: 2025,
+      carry_forward: true,
+    }
+
+    render(
+      <StageReadinessPanel
+        enrollment={manualA2Enrollment}
+        subject={mathSubject}
+        asReadiness={37.3}
+        a2Readiness={32.5}
+        stageResults={[]}
+        eligibleCarryForwardSittings={[
+          { examSeries: 'may_jun', examYear: 2025, maximumMark: 125 },
+          { examSeries: 'oct_nov', examYear: 2025, maximumMark: 125 },
+        ]}
+      />
+    )
+
+    // 1. Save manual result -> immediately displays 90 / 125 and hides Exit A2 preview
+    saveManualA2PreviewAsResult.mockResolvedValueOnce({ success: true, result: savedJune })
+    fireEvent.click(screen.getByRole('button', { name: 'Record actual AS result' }))
+    fireEvent.change(screen.getByLabelText('Score Obtained'), { target: { value: '90' } })
+    fireEvent.change(screen.getByLabelText('Exam Series'), { target: { value: 'may_jun' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save AS result' }))
+
+    expect(await screen.findByText(/90 \/ 125/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Exit A2 preview' })).toBeNull()
+
+    // 2. Edit result -> immediately displays 95 / 125 without reload
+    saveManualA2PreviewAsResult.mockResolvedValueOnce({ success: true, result: editedJune })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit actual AS result' }))
+    fireEvent.change(screen.getByLabelText('Score Obtained'), { target: { value: '95' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText(/95 \/ 125/)).toBeTruthy()
+
+    // 3. Add Oct/Nov sitting and delete Oct/Nov -> immediately removes Oct/Nov and shows May/Jun 95 / 125
+    saveManualA2PreviewAsResult.mockResolvedValueOnce({ success: true, result: savedNov })
+    fireEvent.click(screen.getByRole('button', { name: 'Record another sitting' }))
+    fireEvent.change(screen.getByLabelText('Score Obtained'), { target: { value: '96' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save AS result' }))
+
+    expect(await screen.findByText(/Recorded AS sittings \(2\)/i)).toBeTruthy()
+
+    deleteManualA2PreviewAsResult.mockResolvedValueOnce({ success: true, deletedId: savedNov.id })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete actual AS result' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete result' }))
+
+    await waitFor(() => expect(screen.queryByText(/Recorded AS sittings \(2\)/i)).toBeNull())
+    expect(screen.getByText(/95 \/ 125/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Exit A2 preview' })).toBeNull()
+
+    // 4. Delete final May/Jun sitting -> immediately removes 95 / 125 and reveals Exit A2 preview
+    deleteManualA2PreviewAsResult.mockResolvedValueOnce({ success: true, deletedId: savedJune.id })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete actual AS result' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete result' }))
+
+    expect(await screen.findByRole('button', { name: 'Exit A2 preview' })).toBeTruthy()
+    expect(screen.queryByText(/95 \/ 125/)).toBeNull()
+    expect(screen.getByText(/Select carried AS sitting/i)).toBeTruthy()
+
+    // 5. Exit A2 preview -> immediately shows Staged (AS) and Unlock A2 without reload
+    exitManualA2Preview.mockResolvedValueOnce({ success: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Exit A2 preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm exit' }))
+
+    expect(await screen.findByText(/Readiness & Stage \(Staged \(AS\)\)/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Unlock A2' })).toBeTruthy()
+  })
+})
+
+describe('TargetGradePlannerPaperCard truthful gap & evidence copy', () => {
+  const basePaperPlan: PaperPlanResult = {
+    subjectPaperId: 'sp-p3',
+    componentPaperNumber: 3,
+    componentName: 'Pure Mathematics 3',
+    stage: 'a2',
+    sourceKind: null,
+    targetVariantChoice: '35',
+    availableVariants: [{ variantCode: '35', label: 'Variant 35' } as never],
+    rawMaximumMark: 75 as never,
+    officialWeightingFactor: 1 as never,
+    benchmarkFloorMark: 55 as never,
+    requiredMark: null,
+    requiredMarkWithSafetyMargin: null,
+    isAllocationAvailable: false,
+    allocationUnavailableReason: 'Target mark (137) exceeds the maximum possible score (125)',
+    includedVariants: ['35'],
+    hasApprovedAverage: false,
+    isAStarEstimate: false,
+    latestGap: null,
+    lifetimeAverageGap: null,
+    baselineGap: null,
+    evidence: {
+      attemptCount: 2,
+      latestRawScore: 64 as never,
+      latestRawMax: 75 as never,
+      officialMax: 75 as never,
+      latestNormalizedScore: 64 as never,
+      latestAttemptDate: '2026-12-02',
+      latestHistoricalGrade: 'A',
+      unweightedLifetimeAverage: 63 as never,
+      recencyWeightedBaseline: 63.3 as never,
+      variability: 1.4 as never,
+      trend: 'improving',
+      trendDelta: 2,
+      hasSufficientSample: true,
+      rollingPredictedScore: 63.3 as never,
+    },
+  }
+
+  it('shows Gap unavailable instead of None logged when evidence exists but allocation is unavailable', () => {
+    render(
+      <TargetGradePlannerPaperCard
+        paperPlan={basePaperPlan}
+        subjectColor="#5B7FFF"
+        selectedVariant="35"
+        onSelectVariant={vi.fn()}
+      />
+    )
+    expect(screen.getAllByText('Gap unavailable')).toHaveLength(3)
+    expect(screen.queryByText('None logged')).toBeNull()
+    expect(screen.queryByText('No attempts logged')).toBeNull()
+    expect(screen.getByText(/Benchmark Floor only/i)).toBeTruthy()
+  })
+
+  it('shows Gap unavailable instead of None logged for insufficient sample when 1 attempt exists and allocation is unavailable', () => {
+    render(
+      <TargetGradePlannerPaperCard
+        paperPlan={{
+          ...basePaperPlan,
+          evidence: {
+            ...basePaperPlan.evidence,
+            attemptCount: 1,
+            hasSufficientSample: false,
+            rollingPredictedScore: null,
+          },
+        }}
+        subjectColor="#5B7FFF"
+        selectedVariant="35"
+        onSelectVariant={vi.fn()}
+      />
+    )
+    expect(screen.getAllByText('Gap unavailable')).toHaveLength(3)
+    expect(screen.queryByText('None logged')).toBeNull()
+  })
+
+  it('shows No attempts logged when no attempts exist', () => {
+    render(
+      <TargetGradePlannerPaperCard
+        paperPlan={{
+          ...basePaperPlan,
+          evidence: {
+            ...basePaperPlan.evidence,
+            attemptCount: 0,
+            latestRawScore: null,
+            latestRawMax: null,
+            latestNormalizedScore: null,
+            latestAttemptDate: null,
+            latestHistoricalGrade: null,
+            unweightedLifetimeAverage: null,
+            recencyWeightedBaseline: null,
+            variability: null,
+            hasSufficientSample: false,
+            rollingPredictedScore: null,
+          },
+        }}
+        subjectColor="#5B7FFF"
+        selectedVariant="35"
+        onSelectVariant={vi.fn()}
+      />
+    )
+    expect(screen.getAllByText('No attempts logged')).toHaveLength(3)
+    expect(screen.queryByText('Gap unavailable')).toBeNull()
+  })
+
+  it('shows numeric mark gaps and required target when allocation is available', () => {
+    render(
+      <TargetGradePlannerPaperCard
+        paperPlan={{
+          ...basePaperPlan,
+          isAllocationAvailable: true,
+          allocationUnavailableReason: undefined,
+          requiredMark: 74 as never,
+          requiredMarkWithSafetyMargin: 74 as never,
+          baselineGap: 10.7 as never,
+          latestGap: 10 as never,
+          lifetimeAverageGap: 11 as never,
+        }}
+        subjectColor="#5B7FFF"
+        selectedVariant="35"
+        onSelectVariant={vi.fn()}
+      />
+    )
+    expect(screen.getByText('10.7 marks below baseline')).toBeTruthy()
+    expect(screen.getByText('10 marks below latest')).toBeTruthy()
+    expect(screen.getByText('11 marks below average')).toBeTruthy()
+    expect(screen.queryByText('Gap unavailable')).toBeNull()
+    expect(screen.queryByText('None logged')).toBeNull()
   })
 })

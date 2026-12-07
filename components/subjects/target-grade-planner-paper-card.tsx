@@ -102,7 +102,13 @@ export default function TargetGradePlannerPaperCard({
 
   // Format mark gap (e.g. "3 marks below latest" or "5 marks above average")
   const renderGap = (gap: number | null, label: string) => {
-    if (gap === null) return <span style={{ color: 'var(--text-muted)' }}>None logged</span>
+    if (gap === null) {
+      return (
+        <span style={{ color: 'var(--text-muted)' }}>
+          {evidence.attemptCount === 0 ? 'None logged' : 'Gap unavailable'}
+        </span>
+      )
+    }
     const roundedMagnitude = Math.round((Math.abs(gap) + Number.EPSILON) * 10) / 10
     const isAtOrAboveTarget = roundedMagnitude === 0 || gap <= 0
     const formatted = formatMarkGapMagnitude(gap)

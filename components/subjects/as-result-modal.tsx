@@ -32,6 +32,7 @@ interface Props {
   subject: Subject
   editingResult?: SubjectStageResult | null
   eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
+  onSaved?: (savedResult: SubjectStageResult) => void
   returnFocusRef?: React.RefObject<HTMLElement | null>
 }
 
@@ -42,6 +43,7 @@ export default function AsResultModal({
   subject,
   editingResult = null,
   eligibleCarryForwardSittings = [],
+  onSaved,
   returnFocusRef,
 }: Props) {
   const router = useRouter()
@@ -163,6 +165,9 @@ export default function AsResultModal({
       if (res.error) {
         setError(res.error)
       } else {
+        if (res.result) {
+          onSaved?.(res.result)
+        }
         invalidateSessionCache(enrollment.subject_id)
         router.refresh()
         onClose()

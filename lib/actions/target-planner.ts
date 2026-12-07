@@ -1536,7 +1536,7 @@ export const getTargetGradePlan = cache(
         )
 
         targetToAllocateWithMargin = targetToAllocate
-        if (adjustedCombinedTarget !== null) {
+        if (safetyMargin.type !== 'none' && adjustedCombinedTarget !== null) {
           const marginBase = isStagedA2Planning
             ? (adjustedCombinedTarget as number) - asEstimatedContribution
             : (adjustedCombinedTarget as number)

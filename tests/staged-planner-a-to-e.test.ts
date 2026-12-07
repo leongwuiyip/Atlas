@@ -1342,6 +1342,8 @@ describe('getTargetGradePlan impossible-target rich result (live-smoke scenario)
       )
       expect(res.summary.estimatedCombinedMark).toBeCloseTo(90 + expectedA2Weighted, 1)
       expect(res.summary.rollingPredictedGrade).not.toBeNull()
+      expect(res.summary.safetyMarginImpossible).toBe(false)
+      expect(res.summary.safetyMarginImpossibleReason).toBeUndefined()
       expect(res.paperPlans).toHaveLength(2)
       for (const pp of res.paperPlans) {
         expect(pp.requiredMark).toBeNull()
@@ -1352,6 +1354,80 @@ describe('getTargetGradePlan impossible-target rich result (live-smoke scenario)
         expect(pp.evidence.recencyWeightedBaseline).not.toBeNull()
         expect(pp.availableVariants.length).toBeGreaterThan(0)
       }
+    }
+  })
+
+  it('flags safetyMarginImpossible only when a non-zero absolute or percentage margin exceeds capacity, and clears on None', async () => {
+    const spec = STAGED_ROUTES[2]
+    const selectedVariants: Record<string, string> = {}
+    for (const p of spec.a2PaperNums) {
+      selectedVariants[uuidv5Oid(`sp-${spec.subjectCode}-${p}`)] = spec.exactVariants[p]
+    }
+    const juneCfToken = spec.juneKey.split(',').at(-1)!
+    const subjId = uuidv5Oid(`subj-${spec.subjectCode}`)
+
+    setupMockForStagedRoute(spec, 'A*', {
+      stageResults: [
+        {
+          id: 'ssr-margin-june',
+          user_subject_id: `us-${spec.subjectCode}-${spec.routeKey}`,
+          stage: 'as',
+          result_type: 'actual',
+          score_obtained: 105,
+          score_maximum: 125,
+          exam_series: 'may_jun',
+          exam_year: 2025,
+          carry_forward: true,
+        },
+      ],
+    })
+
+    // Achievable base target (227 - 105 = 122 <= 125) with None -> no margin warning
+    const noneRes = await getTargetGradePlan(subjId, {
+      selectedVariants,
+      selectedCarryForwardToken: juneCfToken,
+      safetyMargin: { type: 'none' },
+    })
+    expect(noneRes.status).toBe('available')
+    if (noneRes.status === 'available') {
+      expect(noneRes.summary.safetyMarginImpossible).toBe(false)
+      expect(noneRes.summary.safetyMarginImpossibleReason).toBeUndefined()
+    }
+
+    // Absolute margin +5 -> 232 - 105 = 127 > 125 -> safetyMarginImpossible = true
+    const absRes = await getTargetGradePlan(subjId, {
+      selectedVariants,
+      selectedCarryForwardToken: juneCfToken,
+      safetyMargin: { type: 'plus_5', marks: 5 },
+    })
+    expect(absRes.status).toBe('available')
+    if (absRes.status === 'available') {
+      expect(absRes.summary.safetyMarginImpossible).toBe(true)
+      expect(absRes.summary.safetyMarginImpossibleReason).toContain('232')
+    }
+
+    // Percentage margin +5% -> exceeds 125 -> safetyMarginImpossible = true
+    const pctRes = await getTargetGradePlan(subjId, {
+      selectedVariants,
+      selectedCarryForwardToken: juneCfToken,
+      safetyMargin: { type: 'percentage', percentageValue: 5 },
+    })
+    expect(pctRes.status).toBe('available')
+    if (pctRes.status === 'available') {
+      expect(pctRes.summary.safetyMarginImpossible).toBe(true)
+      expect(pctRes.summary.safetyMarginImpossibleReason).toBeTruthy()
+    }
+
+    // Switching back to None -> warning removed
+    const backToNoneRes = await getTargetGradePlan(subjId, {
+      selectedVariants,
+      selectedCarryForwardToken: juneCfToken,
+      safetyMargin: { type: 'none' },
+    })
+    expect(backToNoneRes.status).toBe('available')
+    if (backToNoneRes.status === 'available') {
+      expect(backToNoneRes.summary.safetyMarginImpossible).toBe(false)
+      expect(backToNoneRes.summary.safetyMarginImpossibleReason).toBeUndefined()
     }
   })
 })

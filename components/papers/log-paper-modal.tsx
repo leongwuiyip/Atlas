@@ -466,16 +466,20 @@ export function LogPaperModal({
 
   // Preserve maximum-mark drafts while editing; validate before saving.
   const updateQuestion = (index: number, field: keyof QuestionInput, raw: string | number | null) => {
+    if (submitError) setSubmitError('')
     const updated = [...questions]
     if (field === 'marksAvailable') {
       updated[index] = { ...updated[index], marksAvailable: String(raw ?? '') }
     } else if (field === 'marksObtained') {
-      let val = parseInt(String(raw))
-      if (isNaN(val) || val < 0) val = 0
-      if (validMaximum(updated[index].marksAvailable) && val > Number(updated[index].marksAvailable)) {
-        val = Number(updated[index].marksAvailable)
-      }
-      updated[index] = { ...updated[index], [field]: val }
+      const trimmed = String(raw ?? '').trim()
+      const parsed = trimmed === '' ? 0 : Number(trimmed)
+      const val =
+        Number.isInteger(parsed) && parsed >= 0
+          ? parsed
+          : Number.isFinite(parsed) && parsed >= 0
+          ? Math.floor(parsed)
+          : 0
+      updated[index] = { ...updated[index], marksObtained: val }
     } else {
       updated[index] = { ...updated[index], [field]: raw }
     }
@@ -855,10 +859,12 @@ export function LogPaperModal({
                       ))}
                     </select>
 
-                    <input type="number" className="input" min={0} max={maximumInvalid ? undefined : Number(q.marksAvailable)}
+                    <input type="number" className="input" min={0}
                       value={q.marksObtained === 0 ? '' : q.marksObtained} placeholder="0"
                       onChange={e => updateQuestion(i, 'marksObtained', e.target.value)}
                       aria-label={`Question ${i + 1} marks obtained`}
+                      aria-invalid={overMax}
+                      aria-describedby={overMax ? `paper-question-${i}-got-error` : undefined}
                       style={{ height: 44, minHeight: 44, padding: '0 4px', textAlign: 'center', fontSize: '0.8125rem', borderColor: overMax ? 'var(--danger)' : undefined }} />
 
                     <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.75rem' }}>/</div>
@@ -879,6 +885,11 @@ export function LogPaperModal({
                     {maximumInvalid && (
                       <p id={`paper-question-${i}-max-error`} style={{ gridColumn: '1 / -1', margin: 0, fontSize: '0.75rem', color: 'var(--danger)' }}>
                         Q{i + 1}: enter a whole-number maximum of at least 1 mark.
+                      </p>
+                    )}
+                    {overMax && (
+                      <p id={`paper-question-${i}-got-error`} style={{ gridColumn: '1 / -1', margin: 0, fontSize: '0.75rem', color: 'var(--danger)' }}>
+                        Q{i + 1}: marks obtained ({q.marksObtained}) exceeds max marks ({q.marksAvailable}).
                       </p>
                     )}
                   </div>
