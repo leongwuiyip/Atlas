@@ -28,6 +28,8 @@ interface Props {
   eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
   eligibleCarryForwardSittingsByRoute?: Readonly<Record<string, readonly EligibleCarryForwardSitting[]>>
   plannerResult?: PlannerResult | null
+  onEnrollmentReconciled?: (enrollment: UserSubject) => void
+  onStageResultsReconciled?: (stageResults: SubjectStageResult[]) => void
 }
 
 function resolveOverallProjectionDisplay(
@@ -150,6 +152,8 @@ export default function StageReadinessPanel({
   eligibleCarryForwardSittings = [],
   eligibleCarryForwardSittingsByRoute = {},
   plannerResult = null,
+  onEnrollmentReconciled,
+  onStageResultsReconciled,
 }: Props) {
   const [showA2Modal, setShowA2Modal] = useState(false)
   const [showRouteModal, setShowRouteModal] = useState(false)
@@ -649,12 +653,11 @@ export default function StageReadinessPanel({
           editingResult={asResultOpener === 'edit' ? selectedActualResult : null}
           eligibleCarryForwardSittings={eligibleCarryForwardSittings}
           onSaved={(savedResult) => {
-            setSyncedStageResults((prev) => {
-              const exists = prev.some((r) => r.id === savedResult.id)
-              return exists
-                ? prev.map((r) => (r.id === savedResult.id ? savedResult : r))
-                : [...prev, savedResult]
-            })
+            const nextResults = syncedStageResults.some((r) => r.id === savedResult.id)
+              ? syncedStageResults.map((r) => (r.id === savedResult.id ? savedResult : r))
+              : [...syncedStageResults, savedResult]
+            setSyncedStageResults(nextResults)
+            onStageResultsReconciled?.(nextResults)
             setSelectedActualId(savedResult.id)
             setPendingProjectionRefresh(true)
           }}
@@ -675,12 +678,14 @@ export default function StageReadinessPanel({
           enrollment={syncedEnrollment}
           subject={subject}
           onExited={() => {
-            setSyncedEnrollment((prev) => ({
-              ...prev,
+            const nextEnrollment: UserSubject = {
+              ...syncedEnrollment,
               current_stage: 'as',
               a2_unlock_method: null,
               a2_unlocked_at: null,
-            }))
+            }
+            setSyncedEnrollment(nextEnrollment)
+            onEnrollmentReconciled?.(nextEnrollment)
             setPendingProjectionRefresh(true)
           }}
           returnFocusRef={exitPreviewTriggerRef}
@@ -696,7 +701,9 @@ export default function StageReadinessPanel({
           result={selectedActualResult}
           isFinalActualResult={actualResults.length === 1}
           onDeleted={(deletedId) => {
-            setSyncedStageResults((prev) => prev.filter((r) => r.id !== deletedId))
+            const nextResults = syncedStageResults.filter((r) => r.id !== deletedId)
+            setSyncedStageResults(nextResults)
+            onStageResultsReconciled?.(nextResults)
             if (selectedActualId === deletedId) {
               setSelectedActualId(null)
             }
