@@ -7,6 +7,7 @@ import {
   combinedChapterEvidence,
   comparableComponentAnalytics,
   computePredictedExamMark,
+  eligiblePracticeChapterIds,
   fullPaperCount,
   fullPaperHistory,
   markWeightedPaperAverage,
@@ -16,7 +17,7 @@ import {
 import { assembleComponentGroups, resolveChapterAccessibility } from '@/lib/subject-chapters'
 import type { StatsOverviewData } from '@/lib/session-cache'
 import type { IndicatorItem } from '@/components/papers/study-indicators'
-import type { ChapterAccuracy, UserChapter } from '@/types'
+import type { ChapterAccuracy, PaperWithSubject, UserChapter } from '@/types'
 import { buildDemoCatalogue, DEMO_USER_ID } from './seed'
 import type { DemoState, DemoSubjectBundle } from './types'
 
@@ -26,6 +27,66 @@ function daysBetween(fromIso: string, toIso: string): number {
   const t1 = Date.UTC(y1, m1 - 1, d1)
   const t2 = Date.UTC(y2, m2 - 1, d2)
   return Math.round((t2 - t1) / 86_400_000)
+}
+
+export interface DemoPaperBreakdownEligibility {
+  editable: boolean
+  reason: string | null
+  eligibleChapterIds: string[]
+}
+
+export function resolveDemoPaperBreakdownEligibility(
+  bundle: DemoSubjectBundle | undefined,
+  paper: PaperWithSubject
+): DemoPaperBreakdownEligibility {
+  if (!bundle) {
+    return {
+      editable: false,
+      reason: 'Subject not found in demo syllabus.',
+      eligibleChapterIds: [],
+    }
+  }
+  if (!paper.stage) {
+    return {
+      editable: false,
+      reason: 'This paper has no stage assigned, so its question breakdown cannot be edited in demo mode.',
+      eligibleChapterIds: [],
+    }
+  }
+  if (!paper.subject_paper_id) {
+    return {
+      editable: false,
+      reason: 'This legacy paper has no resolved paper mapping, so its question breakdown cannot be edited in demo mode.',
+      eligibleChapterIds: [],
+    }
+  }
+  const resolvedPaper = bundle.routeContext.papers.find(
+    (candidate) => candidate.id === paper.subject_paper_id && candidate.subjectId === paper.subject_id
+  )
+  if (!resolvedPaper) {
+    return {
+      editable: false,
+      reason: 'This paper’s mapping cannot be resolved in the demo syllabus, so its question breakdown cannot be edited.',
+      eligibleChapterIds: [],
+    }
+  }
+  const eligibleChapterIds = eligiblePracticeChapterIds(
+    bundle.routeContext,
+    paper.stage,
+    paper.subject_paper_id
+  )
+  if (eligibleChapterIds.length === 0) {
+    return {
+      editable: false,
+      reason: 'No chapters are eligible for this paper’s stage, route, and paper mapping.',
+      eligibleChapterIds: [],
+    }
+  }
+  return {
+    editable: true,
+    reason: null,
+    eligibleChapterIds,
+  }
 }
 
 /**
@@ -189,9 +250,14 @@ export function buildDemoSubjectsWithProgress(state: DemoState): SubjectWithProg
       state.papers.filter((p) => p.subject_id === bundle.subject.id)
     )
 
+    const enrollment = {
+      ...bundle.enrollment,
+      target_grade: state.targetGrades?.[bundle.subject.id] ?? bundle.enrollment.target_grade,
+    }
+
     return {
       subject: bundle.subject,
-      enrollment: bundle.enrollment,
+      enrollment,
       paperSelections: bundle.paperSelections,
       stageResults: [],
       totalChapters: accessibleChapters.length,
@@ -263,9 +329,14 @@ export function buildDemoSubjectDetail(state: DemoState, subjectId: string) {
         ) / 10
       : null
 
+  const enrollment = {
+    ...bundle.enrollment,
+    target_grade: state.targetGrades?.[bundle.subject.id] ?? bundle.enrollment.target_grade,
+  }
+
   return {
     subject: bundle.subject,
-    enrollment: bundle.enrollment,
+    enrollment,
     groups,
     paperSelections: bundle.paperSelections,
     stageResults: [],
@@ -436,6 +507,7 @@ export function buildDemoLogsData(state: DemoState, subjectId: string | null) {
 
   return {
     papers: filteredPapers,
+    paperQuestions: state.paperQuestions,
     untaggedPapers: filteredPapers.filter((p) => p.stage === null),
     sessions: filteredSessions,
     formSubjects: bundles.map((b) => b.formOption),

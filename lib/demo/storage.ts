@@ -4,9 +4,9 @@ import { createDemoSeedState } from './seed'
 import { DEMO_SCHEMA_VERSION, type DemoState, type DemoStorageStatus } from './types'
 
 export const DEMO_STORAGE_KEY = 'atlas_demo_state_v1'
-const MAX_SAVED_STATE_BYTES = 250_000
+export const MAX_SAVED_STATE_BYTES = 512_000
 const MAX_JSON_DEPTH = 32
-const MAX_VISITED_NODES = 10_000
+const MAX_VISITED_NODES = 25_000
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -104,10 +104,10 @@ const PaperQuestionSchema = z.object({
 const PracticeItemSchema = z.object({
   id: nonEmptyShortStr,
   session_id: nonEmptyShortStr,
-  item_order: z.number().int().min(1).max(100),
+  item_order: z.number().int().min(1).max(200),
   question_label: z.string().max(200).nullable(),
-  marks_obtained: z.number().finite().min(0).max(500),
-  marks_available: z.number().finite().gt(0).max(500),
+  marks_obtained: z.number().finite().min(0).max(1000),
+  marks_available: z.number().finite().gt(0).max(1000),
   notes: z.string().max(1000).nullable(),
   subject_paper_id: z.string().max(200).nullable(),
   paper_number: z.number().int().min(1).max(99).nullable(),
@@ -117,7 +117,7 @@ const PracticeItemSchema = z.object({
   source_label: z.string().max(200).nullable(),
   provenance_mode: z.enum(['inherit', 'override', 'none']),
   created_at: z.string().min(1).max(100),
-  chapter_ids: z.array(nonEmptyShortStr).max(20),
+  chapter_ids: z.array(nonEmptyShortStr).max(200),
   eligible_for_readiness: z.boolean(),
   eligibility_reason: z.enum(['eligible', 'inactive_route_or_stage', 'off_route_paper', 'inaccessible_chapter']),
 }).refine((item) => item.marks_obtained <= item.marks_available, {
@@ -131,10 +131,10 @@ const PracticeSessionSchema = z.object({
   stage: z.enum(['as', 'a2']),
   session_date: isoDateSchema,
   title: z.string().max(200).nullable(),
-  duration_mins: z.number().int().min(1).max(600).nullable(),
-  notes: z.string().max(1000).nullable(),
-  total_score_raw: z.number().finite().min(0).max(5000),
-  total_score_max: z.number().finite().gt(0).max(5000),
+  duration_mins: z.number().int().min(1).max(1440).nullable(),
+  notes: z.string().max(2000).nullable(),
+  total_score_raw: z.number().finite().min(0).max(10000),
+  total_score_max: z.number().finite().gt(0).max(10000),
   accuracy_pct: z.number().finite().min(0).max(100),
   subject_paper_id: z.string().max(200).nullable(),
   paper_number: z.number().int().min(1).max(99).nullable(),
@@ -144,15 +144,15 @@ const PracticeSessionSchema = z.object({
   source_label: z.string().max(200).nullable(),
   created_at: z.string().min(1).max(100),
   updated_at: z.string().min(1).max(100),
-  items: z.array(PracticeItemSchema).min(1).max(50),
-  eligible_score_raw: z.number().finite().min(0).max(5000),
-  eligible_score_max: z.number().finite().min(0).max(5000),
+  items: z.array(PracticeItemSchema).min(1).max(200),
+  eligible_score_raw: z.number().finite().min(0).max(10000),
+  eligible_score_max: z.number().finite().min(0).max(10000),
   eligible_for_readiness: z.boolean(),
   route_status: z.enum(['current', 'historical']),
 })
 
 const DemoStateSchema = z.object({
-  schemaVersion: z.literal(DEMO_SCHEMA_VERSION),
+  schemaVersion: z.union([z.literal(1), z.literal(DEMO_SCHEMA_VERSION)]),
   seedDate: isoDateSchema,
   profile: z.object({
     username: nonEmptyShortStr,
@@ -182,6 +182,7 @@ const DemoStateSchema = z.object({
   papers: z.array(PaperSchema).max(100),
   paperQuestions: z.array(PaperQuestionSchema).max(500),
   practiceSessions: z.array(PracticeSessionSchema).max(100),
+  targetGrades: z.record(nonEmptyShortStr, z.enum(['A*', 'A', 'B', 'C', 'D', 'E'])).optional(),
   tourDismissed: z.boolean(),
   tourStep: z.number().int().min(0).max(2),
 })
@@ -203,8 +204,17 @@ export function parseDemoState(raw: string): DemoState | null {
 
     const data = result.data
     const normalizedLevel = computeLevel(data.profile.total_xp)
+    const defaultTargetGrades = {
+      'demo-subj-9709': 'A*' as const,
+      'demo-subj-9702': 'A' as const,
+      'demo-subj-9701': 'A' as const,
+    }
     return {
       ...data,
+      schemaVersion: DEMO_SCHEMA_VERSION,
+      targetGrades: data.targetGrades
+        ? { ...defaultTargetGrades, ...data.targetGrades }
+        : defaultTargetGrades,
       profile: {
         ...data.profile,
         current_level: normalizedLevel,
@@ -257,12 +267,39 @@ export function loadDemoState(): { state: DemoState; status: DemoStorageStatus }
   }
 }
 
-export function saveDemoState(state: DemoState): DemoStorageStatus {
+export function validateDemoStateForPersistence(
+  state: DemoState
+): { ok: true; serialized: string } | { ok: false; error: string } {
+  try {
+    const serialized = JSON.stringify(state)
+    if (serialized.length > MAX_SAVED_STATE_BYTES) {
+      return {
+        ok: false,
+        error: 'Demo session storage limit reached. Delete an older item or reset the demo.',
+      }
+    }
+    const reparsed = parseDemoState(serialized)
+    if (!reparsed) {
+      return {
+        ok: false,
+        error: 'This entry exceeds demo storage limits and could not be saved.',
+      }
+    }
+    return { ok: true, serialized }
+  } catch {
+    return {
+      ok: false,
+      error: 'Demo state could not be serialized.',
+    }
+  }
+}
+
+export function saveDemoState(state: DemoState, preSerialized?: string): DemoStorageStatus {
   const storage = getSessionStorage()
   if (!storage) return 'memory_fallback'
 
   try {
-    storage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state))
+    storage.setItem(DEMO_STORAGE_KEY, preSerialized ?? JSON.stringify(state))
     return 'persisted'
   } catch {
     return 'memory_fallback'

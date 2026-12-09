@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.6] - 2026-12-09 (Local Release Candidate)
+
+### Added
+- **Demo Target-Grade Selection**: Visitors can change sample target grades (`A*`–`E`) per subject on `/demo/subjects/[subjectId]` using `TargetGradePicker` in isolated demo mode, persisted in `sessionStorage` and restored on **Reset demo**.
+- **Multi-Question Practice Logging & Editing**: `/demo/logs` now reuses `LogQuestionsModal` in explicit demo mode to add/remove multiple questions, validate chapters and source details, and reopen/edit existing demo question-practice sessions (with cancellation leaving state untouched).
+- **Full-Paper Question Breakdown**: Added an accessible **Question Breakdown** dialog on `/demo/logs` full-paper cards to inspect and edit chapter-level mark breakdowns validated against the paper's score, updating `/demo/stats` chapter accuracy immediately.
+- **v1.3.5 Session Compatibility**: `parseDemoState` (`DEMO_SCHEMA_VERSION = 2`) upgrades valid v1 (`v1.3.5`) saved browser sessions seamlessly without losing progress.
+
+### Limitations and boundaries
+- Local release candidate only; not committed, pushed, tagged, or deployed to Production.
+- Editable target grades in demo mode do not simulate the planned **Target-Grade Marks Planner** (Milestone 5), which remains excluded with zero invented Cambridge thresholds.
+- Subject enrollment, study-route and paper-combination changes, exam-date editing, full-paper header editing, paper stage re-tagging, and standalone `/past-papers/[paperId]` routes remain unavailable in demo mode.
+- Demo readiness remains a browser-local estimate modeled on the 35/25/40 weighting without direct PostgreSQL `compute_readiness_score` execution.
+- Requires no database migrations and no Production configuration changes.
+
 ## [1.3.5] - 2026-12-09 (Local Release Candidate)
 
 ### Added

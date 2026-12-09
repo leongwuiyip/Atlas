@@ -9,8 +9,19 @@ import {
   practiceChapterGroups,
   type PracticeDraft, type PracticeItemDraft, type ProvenanceDraft,
 } from '@/lib/practice-ui'
-import { PracticeCreateSchema, PracticeUpdateSchema } from '@/lib/validations/practice-sessions'
-import type { PracticeChapterContext, PracticeFormSubjectOption, PracticeSessionRead } from '@/types/practice-sessions'
+import {
+  DemoPracticeCreateSchema,
+  DemoPracticeUpdateSchema,
+  PracticeCreateSchema,
+  PracticeUpdateSchema,
+} from '@/lib/validations/practice-sessions'
+import type {
+  PracticeChapterContext,
+  PracticeCreateInput,
+  PracticeFormSubjectOption,
+  PracticeSessionRead,
+  PracticeUpdateInput,
+} from '@/types/practice-sessions'
 
 type Props = {
   subjects: PracticeFormSubjectOption[]
@@ -19,6 +30,12 @@ type Props = {
   timeZone: string
   preferredSubjectId?: string | null
   existing?: PracticeSessionRead
+  demoMode?: boolean
+  onSubmitDemo?: (
+    payload:
+      | { mode: 'create'; input: PracticeCreateInput }
+      | { mode: 'edit'; input: PracticeUpdateInput }
+  ) => Promise<{ error?: string }> | { error?: string }
   onClose: () => void
   onSuccess: () => void
 }
@@ -65,6 +82,8 @@ export function LogQuestionsModal({
   timeZone,
   preferredSubjectId,
   existing,
+  demoMode = false,
+  onSubmitDemo,
   onClose,
   onSuccess,
 }: Props) {
@@ -157,16 +176,35 @@ export function LogQuestionsModal({
       return
     }
     const input = toPracticeWriteInput(draft, existing?.id)
-    const parsed = existing ? PracticeUpdateSchema.safeParse(input) : PracticeCreateSchema.safeParse(input)
+    const parsed = demoMode
+      ? existing
+        ? DemoPracticeUpdateSchema.safeParse(input)
+        : DemoPracticeCreateSchema.safeParse(input)
+      : existing
+        ? PracticeUpdateSchema.safeParse(input)
+        : PracticeCreateSchema.safeParse(input)
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Check the form fields.')
+      requestAnimationFrame(() => errorRef.current?.focus())
+      return
+    }
+    if (demoMode && !onSubmitDemo) {
+      setError('Demo submission handler is unavailable.')
       requestAnimationFrame(() => errorRef.current?.focus())
       return
     }
     setBusy(true); setError('')
     startTransition(async () => {
       try {
-        const result = existing ? await updatePracticeSession(input) : await createPracticeSession(input)
+        const result = demoMode
+          ? await onSubmitDemo!(
+              existing
+                ? { mode: 'edit', input: input as PracticeUpdateInput }
+                : { mode: 'create', input: input as PracticeCreateInput }
+            )
+          : existing
+            ? await updatePracticeSession(input)
+            : await createPracticeSession(input)
         if (result.error) {
           setError(result.error)
           requestAnimationFrame(() => errorRef.current?.focus())

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { ArrowLeft, Calendar, CheckCircle2, Circle, Clock, Lock, Star } from 'lucide-react'
 import ReadinessBar from '@/components/subjects/readiness-bar'
+import TargetGradePicker from '@/components/subjects/target-grade-picker'
 import { formatExamCountdown } from '@/lib/dashboard-display'
 import { useDemo } from '@/lib/demo/provider'
 import { buildDemoSubjectDetail } from '@/lib/demo/selectors'
@@ -10,7 +11,7 @@ import { CONFIDENCE_LEVELS, STATUS_CONFIG, STATUS_CYCLE } from '@/lib/subject-co
 import type { NotesStatus } from '@/types'
 
 export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
-  const { state, updateChapterNotes, updateChapterConfidence } = useDemo()
+  const { state, updateChapterNotes, updateChapterConfidence, updateTargetGrade } = useDemo()
   const detail = buildDemoSubjectDetail(state, subjectId)
 
   if (!detail) {
@@ -81,6 +82,13 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <TargetGradePicker
+              subjectId={subject.id}
+              currentGrade={enrollment.target_grade}
+              color={subject.color_hex}
+              demoMode
+              onSelectGrade={(g) => updateTargetGrade(subject.id, g)}
+            />
             {countdown && (
               <span
                 style={{
@@ -99,7 +107,7 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
               </span>
             )}
             <span
-              title="Route, exam date, and target grade edits are disabled in demo mode"
+              title="Study route and exam date edits are disabled in demo mode"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -113,7 +121,7 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
               }}
             >
               <Lock size={12} aria-hidden="true" />
-              Route &amp; target locked in demo
+              Route &amp; exam date locked in demo
             </span>
           </div>
         </div>

@@ -143,11 +143,17 @@ export function DemoSubjectsView() {
                 </span>
               </div>
 
-              {countdown && (
+              {(countdown || enrollment.target_grade) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  <Calendar size={13} aria-hidden="true" />
-                  <span>{countdown}</span>
-                  {enrollment.target_grade && <span>· Target: {enrollment.target_grade}</span>}
+                  {countdown && (
+                    <>
+                      <Calendar size={13} aria-hidden="true" />
+                      <span>{countdown}</span>
+                    </>
+                  )}
+                  {enrollment.target_grade && (
+                    <span>{countdown ? '· ' : ''}Target: {enrollment.target_grade}</span>
+                  )}
                 </div>
               )}
             </Link>

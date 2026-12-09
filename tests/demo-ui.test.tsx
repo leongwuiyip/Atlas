@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import React from 'react'
 
 vi.mock('next/navigation', () => ({
@@ -34,17 +34,36 @@ vi.mock('@/lib/supabase/actions', () => ({
   signOut: vi.fn(),
 }))
 
+const mockUpdateTargetGrade = vi.fn().mockResolvedValue({})
+vi.mock('@/lib/actions/subjects', () => ({
+  updateTargetGrade: (...args: unknown[]) => mockUpdateTargetGrade(...args),
+}))
+
+const mockCreatePracticeSession = vi.fn().mockResolvedValue({ data: null })
+const mockUpdatePracticeSession = vi.fn().mockResolvedValue({ data: null })
+vi.mock('@/lib/actions/practice-sessions', () => ({
+  createPracticeSession: (...args: unknown[]) => mockCreatePracticeSession(...args),
+  updatePracticeSession: (...args: unknown[]) => mockUpdatePracticeSession(...args),
+}))
+
 import LoginPage from '@/app/(auth)/login/page'
 import SubjectReadinessList from '@/components/dashboard/subject-readiness-list'
+import { LogQuestionsModal } from '@/components/papers/log-questions-modal'
+import TargetGradePicker from '@/components/subjects/target-grade-picker'
+import { buildDemoCatalogue, createDemoSeedState } from '@/lib/demo/seed'
 import { DemoShell } from '@/components/demo/demo-shell'
 import { DemoDashboardView } from '@/components/demo/demo-dashboard-view'
 import { DemoLogsView } from '@/components/demo/demo-logs-view'
 import { DemoStatsView } from '@/components/demo/demo-stats-view'
-import { DemoProvider } from '@/lib/demo/provider'
+import { DemoSubjectDetailView } from '@/components/demo/demo-subject-detail-view'
+import { DemoSubjectsView } from '@/components/demo/demo-subjects-view'
+import { DemoProvider, useDemo } from '@/lib/demo/provider'
+import { DEMO_STORAGE_KEY, loadDemoState, MAX_SAVED_STATE_BYTES } from '@/lib/demo/storage'
 
-describe('Recruiter Demo UI & Workflows', () => {
+describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
   beforeEach(() => {
     window.sessionStorage.clear()
+    mockUpdateTargetGrade.mockClear()
   })
 
   afterEach(() => {
@@ -79,6 +98,96 @@ describe('Recruiter Demo UI & Workflows', () => {
 
     rerender(<SubjectReadinessList subjects={sampleSubject} basePath="/demo/subjects" />)
     expect(screen.getByRole('link').getAttribute('href')).toBe('/demo/subjects/subj-1')
+  })
+
+  it('preserves authenticated TargetGradePicker server action and blocks fallthrough in demoMode', async () => {
+    const { rerender } = render(
+      <TargetGradePicker subjectId="real-subj-1" currentGrade="A" color="#67c8ff" />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Target grade: A/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select grade B' }))
+    await waitFor(() => {
+      expect(mockUpdateTargetGrade).toHaveBeenCalledWith('real-subj-1', 'B')
+    })
+
+    mockUpdateTargetGrade.mockClear()
+    const onSelectDemo = vi.fn()
+    rerender(
+      <TargetGradePicker
+        subjectId="demo-subj-9709"
+        currentGrade="A*"
+        color="#67c8ff"
+        demoMode
+        onSelectGrade={onSelectDemo}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Target grade: A\*/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select grade C' }))
+    expect(onSelectDemo).toHaveBeenCalledWith('C')
+    expect(mockUpdateTargetGrade).not.toHaveBeenCalled()
+
+    // Demo mode without callback must surface error and never fall through to server action
+    rerender(<TargetGradePicker subjectId="demo-subj-9709" currentGrade="A*" color="#67c8ff" demoMode />)
+    fireEvent.click(screen.getByRole('button', { name: /Target grade: C/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select grade D' }))
+    expect(screen.getByRole('alert').textContent).toMatch(/handler is unavailable/i)
+    expect(mockUpdateTargetGrade).not.toHaveBeenCalled()
+
+    // Demo mode with callback returning error must roll back and show error visibly
+    rerender(
+      <TargetGradePicker
+        subjectId="demo-subj-9709"
+        currentGrade="A*"
+        color="#67c8ff"
+        demoMode
+        onSelectGrade={() => ({ error: 'Rejected demo grade' })}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Target grade: C/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select grade E' }))
+    expect(screen.getByRole('alert').textContent).toBe('Rejected demo grade')
+    expect(screen.getByRole('button', { name: /Target grade: C/i })).toBeTruthy()
+    expect(mockUpdateTargetGrade).not.toHaveBeenCalled()
+  })
+
+  it('blocks LogQuestionsModal in demoMode without callback from calling server actions', async () => {
+    mockCreatePracticeSession.mockClear()
+    const catalogue = buildDemoCatalogue('2026-12-09')
+    render(
+      <LogQuestionsModal
+        subjects={catalogue.map((b) => b.formOption)}
+        timeZone="Asia/Singapore"
+        demoMode
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />
+    )
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/Marks obtained/i), { target: { value: '5' } })
+    fireEvent.change(within(dialog).getByLabelText(/Marks available/i), { target: { value: '10' } })
+    fireEvent.click(within(dialog).getAllByRole('checkbox')[0])
+    fireEvent.click(within(dialog).getByRole('button', { name: /^log questions$/i }))
+
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/Demo submission handler is unavailable/i)
+    expect(mockCreatePracticeSession).not.toHaveBeenCalled()
+  })
+
+  it('updates demo target grade on detail view and reflects on subjects list without calling server actions', () => {
+    render(
+      <DemoProvider initialSeedDate="2026-12-09">
+        <DemoSubjectDetailView subjectId="demo-subj-9709" />
+        <DemoSubjectsView />
+      </DemoProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Target grade: A\*/i }))
+    const optionB = screen.getByRole('button', { name: 'Select grade B' })
+    expect(optionB.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(optionB)
+
+    expect(screen.getByRole('button', { name: /Target grade: B/i })).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Mathematics/i }).textContent).toContain('Target: B')
+    expect(mockUpdateTargetGrade).not.toHaveBeenCalled()
   })
 
   it('renders persistent demo banner, 3-step tour, project overview, and reset in DemoShell', async () => {
@@ -128,7 +237,7 @@ describe('Recruiter Demo UI & Workflows', () => {
     ).toBeTruthy()
   })
 
-  it('logs full paper and question practice and updates DemoStatsView', async () => {
+  it('logs multi-question practice, edits with cancel/save, and updates full-paper breakdown', async () => {
     render(
       <DemoProvider initialSeedDate="2026-12-09">
         <DemoLogsView />
@@ -136,23 +245,528 @@ describe('Recruiter Demo UI & Workflows', () => {
       </DemoProvider>
     )
 
-    // Initial seeded papers count = 4
-    expect(screen.getByText('Full papers (4)')).toBeTruthy()
+    // 1. Open LogQuestionsModal -> add a second question -> fill both -> save
+    fireEvent.click(screen.getByRole('button', { name: /^log questions$/i }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: /\+ add question/i }))
 
-    // Log a full paper
-    fireEvent.click(screen.getByRole('button', { name: /log full paper/i }))
-    fireEvent.click(screen.getByRole('button', { name: /save paper to demo/i }))
+    const fieldsets = dialog.querySelectorAll('fieldset')
+    // Q1 fieldset & Q2 fieldset (top-level question fieldsets contain Marks obtained)
+    const qFieldsets = Array.from(fieldsets).filter((fs) =>
+      fs.querySelector('legend')?.textContent?.startsWith('Question ')
+    )
+    expect(qFieldsets).toHaveLength(2)
 
-    await waitFor(() => {
-      expect(screen.getByText('Full papers (5)')).toBeTruthy()
-    })
+    for (const qfs of qFieldsets) {
+      const obtainedInput = within(qfs as HTMLElement).getByLabelText(/Marks obtained/i)
+      const availableInput = within(qfs as HTMLElement).getByLabelText(/Marks available/i)
+      fireEvent.change(obtainedInput, { target: { value: '8' } })
+      fireEvent.change(availableInput, { target: { value: '10' } })
+      const checkboxes = within(qfs as HTMLElement).getAllByRole('checkbox')
+      fireEvent.click(checkboxes[0])
+    }
 
-    // Log question practice
-    fireEvent.click(screen.getByRole('button', { name: /log questions/i }))
-    fireEvent.click(screen.getByRole('button', { name: /save practice to demo/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^log questions$/i }))
 
     await waitFor(() => {
       expect(screen.getByText('Question practice (3)')).toBeTruthy()
+      expect(screen.getByText(/16\/20 marks \(80\.0%\) · 2 items/i)).toBeTruthy()
     })
+
+    // 2. Reopen session for edit -> cancel without partial changes
+    const editButtons = screen.getAllByRole('button', { name: /Edit practice session/i })
+    fireEvent.click(editButtons[0])
+    const editDialog1 = await screen.findByRole('dialog')
+    fireEvent.change(within(editDialog1).getByLabelText(/Session title/i), {
+      target: { value: 'Should be discarded' },
+    })
+    fireEvent.click(within(editDialog1).getByRole('button', { name: /^cancel$/i }))
+    expect(screen.queryByText('Should be discarded')).toBeNull()
+
+    // 3. Reopen session for edit -> update title & save
+    fireEvent.click(screen.getAllByRole('button', { name: /Edit practice session/i })[0])
+    const editDialog2 = await screen.findByRole('dialog')
+    fireEvent.change(within(editDialog2).getByLabelText(/Session title/i), {
+      target: { value: 'Updated Multi-Q Drill' },
+    })
+    fireEvent.click(within(editDialog2).getByRole('button', { name: /save changes/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Updated Multi-Q Drill')).toBeTruthy()
+    })
+
+    // 4. Full-paper breakdown validation & save
+    fireEvent.click(screen.getByRole('tab', { name: /Full papers \(4\)/i }))
+    const breakdownBtn = screen.getAllByRole('button', { name: /Question breakdown for/i })[0]
+    fireEvent.click(breakdownBtn)
+    const bdDialog = await screen.findByRole('dialog')
+    fireEvent.change(within(bdDialog).getByLabelText(/Breakdown row 1 available marks/i), {
+      target: { value: '999' },
+    })
+    fireEvent.click(within(bdDialog).getByRole('button', { name: /save breakdown/i }))
+    expect(within(bdDialog).getByRole('alert').textContent).toMatch(/cannot exceed paper max/i)
+
+    fireEvent.change(within(bdDialog).getByLabelText(/Breakdown row 1 available marks/i), {
+      target: { value: '20' },
+    })
+    fireEvent.change(within(bdDialog).getByLabelText(/Breakdown row 1 obtained marks/i), {
+      target: { value: '15' },
+    })
+    fireEvent.click(within(bdDialog).getByRole('button', { name: /save breakdown/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+  })
+
+  it('rejects non-practice mutations exceeding MAX_SAVED_STATE_BYTES, preserves prior state, and recovers via delete or reset', async () => {
+    const seed = createDemoSeedState('2026-12-09')
+    const baseSession = seed.practiceSessions[0]
+    const makeFillerSession = (id: string, itemCount: number) => ({
+      ...baseSession,
+      id,
+      notes: 'p'.repeat(1500),
+      items: Array.from({ length: itemCount }, (_, idx) => ({
+        ...baseSession.items[0],
+        id: `${id}-item-${idx}`,
+        session_id: id,
+        item_order: idx + 1,
+        notes: 'n'.repeat(900),
+      })),
+    })
+
+    const nearLimitState = {
+      ...seed,
+      targetGrades: {
+        ...seed.targetGrades,
+        'demo-subj-9709': 'A' as const,
+      },
+      tourDismissed: true,
+      replacementPool: seed.replacementPool.map((m, idx) =>
+        idx === 0 ? { ...m, title: `${m.title} — ${'r'.repeat(60)}` } : m
+      ),
+      practiceSessions: [
+        ...seed.practiceSessions,
+        makeFillerSession('filler-session-1', 200),
+        makeFillerSession('filler-session-2', 150),
+      ],
+    }
+
+    // Fine-tune padding so total serialized bytes equal MAX_SAVED_STATE_BYTES exactly
+    const padSession = {
+      ...baseSession,
+      id: 'filler-session-pad',
+      notes: '',
+      items: Array.from({ length: 10 }, (_, idx) => ({
+        ...baseSession.items[0],
+        id: `filler-pad-item-${idx}`,
+        session_id: 'filler-session-pad',
+        item_order: idx + 1,
+        notes: null as string | null,
+      })),
+    }
+    nearLimitState.practiceSessions = [...nearLimitState.practiceSessions, padSession]
+    for (let i = 0; i < padSession.items.length; i += 1) {
+      const rem = MAX_SAVED_STATE_BYTES - JSON.stringify(nearLimitState).length
+      if (rem <= 2000) break
+      padSession.items[i].notes = 'q'.repeat(Math.min(900, rem - 50))
+    }
+    const finalRem = MAX_SAVED_STATE_BYTES - JSON.stringify(nearLimitState).length
+    expect(finalRem).toBeGreaterThan(0)
+    expect(finalRem).toBeLessThanOrEqual(2000)
+    // Subtract 2 bytes because '' -> '...' replaces nothing, wait: '' -> 'z'.repeat(finalRem) adds exactly finalRem bytes
+    padSession.notes = 'z'.repeat(finalRem)
+    expect(JSON.stringify(nearLimitState).length).toBe(MAX_SAVED_STATE_BYTES)
+
+    window.sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(nearLimitState))
+    expect(loadDemoState().status).toBe('persisted')
+
+    let ctxRef!: ReturnType<typeof useDemo>
+    function Harness() {
+      ctxRef = useDemo()
+      return <div data-testid="grade">{ctxRef.state.targetGrades['demo-subj-9709']}</div>
+    }
+
+    render(
+      <DemoProvider initialSeedDate="2026-12-09">
+        <Harness />
+      </DemoProvider>
+    )
+
+    await waitFor(() => {
+      expect(ctxRef.hydrated).toBe(true)
+    })
+
+    const pendingMission = ctxRef.state.missions.find((m) => m.status === 'pending')!
+    const initialXp = ctxRef.state.profile.total_xp
+    const initialChapterSnapshot = JSON.stringify(ctxRef.state.chapterProgress)
+
+    // 1. Target grade 'A' -> 'A*' (+1 byte) exceeds MAX_SAVED_STATE_BYTES and is rejected
+    let gradeRes!: { error?: string }
+    act(() => {
+      gradeRes = ctxRef.updateTargetGrade('demo-subj-9709', 'A*')
+    })
+    expect(gradeRes.error).toMatch(/storage limit/i)
+    expect(ctxRef.state.targetGrades['demo-subj-9709']).toBe('A')
+    expect(ctxRef.statusMessage).toMatch(/storage limit/i)
+
+    // 2. Size-preserving mission replacement at exact 512 KB boundary succeeds and round-trips
+    let replaceRes!: { error?: string }
+    act(() => {
+      replaceRes = ctxRef.replaceMission(pendingMission.id)
+    })
+    expect(replaceRes.error).toBeUndefined()
+    expect(ctxRef.state.missions.some((m) => m.id === pendingMission.id)).toBe(false)
+    const reloadedAfterReplace = loadDemoState()
+    expect(reloadedAfterReplace.status).toBe('persisted')
+    expect(reloadedAfterReplace.state.missions.some((m) => m.id === pendingMission.id)).toBe(false)
+
+    // Mission completion adds an ISO timestamp (+17 bytes), exceeding MAX_SAVED_STATE_BYTES, so it is rejected
+    const activePending = ctxRef.state.missions.find((m) => m.status === 'pending')!
+    const missionsAfterReplaceSnapshot = JSON.stringify(ctxRef.state.missions)
+    let completeRes!: { error?: string }
+    act(() => {
+      completeRes = ctxRef.completeMission(activePending.id)
+    })
+    expect(completeRes.error).toMatch(/storage limit/i)
+    expect(ctxRef.state.profile.total_xp).toBe(initialXp)
+    expect(JSON.stringify(ctxRef.state.missions)).toBe(missionsAfterReplaceSnapshot)
+
+    // 3. Tour open (+1 byte) and chapter update adding a new key are rejected without mutating state
+    act(() => {
+      ctxRef.openTour()
+    })
+    expect(ctxRef.state.tourDismissed).toBe(true)
+
+    act(() => {
+      ctxRef.updateChapterConfidence('demo-ch-new-boundary', 5)
+    })
+    expect(JSON.stringify(ctxRef.state.chapterProgress)).toBe(initialChapterSnapshot)
+
+    // Saved sessionStorage remains intact and valid on reload
+    const stillValid = loadDemoState()
+    expect(stillValid.status).toBe('persisted')
+    expect(stillValid.state.targetGrades['demo-subj-9709']).toBe('A')
+
+    // 4. Deletion near the limit succeeds, frees space, and allows previously rejected edits to persist & reload
+    act(() => {
+      ctxRef.deletePracticeSession('filler-session-1')
+    })
+    expect(ctxRef.state.practiceSessions.some((s) => s.id === 'filler-session-1')).toBe(false)
+
+    act(() => {
+      gradeRes = ctxRef.updateTargetGrade('demo-subj-9709', 'A*')
+    })
+    expect(gradeRes.error).toBeUndefined()
+
+    act(() => {
+      completeRes = ctxRef.completeMission(activePending.id)
+    })
+    expect(completeRes.error).toBeUndefined()
+
+    const reloadedAfterFree = loadDemoState()
+    expect(reloadedAfterFree.status).toBe('persisted')
+    expect(reloadedAfterFree.state.targetGrades['demo-subj-9709']).toBe('A*')
+    expect(
+      reloadedAfterFree.state.missions.find((m) => m.id === activePending.id)?.status
+    ).toBe('completed')
+
+    // 5. Reset restores initial seed state cleanly
+    act(() => {
+      ctxRef.resetDemo()
+    })
+    expect(ctxRef.state.practiceSessions).toHaveLength(seed.practiceSessions.length)
+    expect(ctxRef.state.missions.some((m) => m.id === pendingMission.id)).toBe(true)
+  })
+
+  it('preserves separate memory_fallback when sessionStorage throws during valid non-practice mutations', async () => {
+    let ctxRef!: ReturnType<typeof useDemo>
+    function Harness() {
+      ctxRef = useDemo()
+      return <div data-testid="grade">{ctxRef.state.targetGrades['demo-subj-9709']}</div>
+    }
+
+    render(
+      <DemoProvider initialSeedDate="2026-12-09">
+        <Harness />
+      </DemoProvider>
+    )
+
+    await waitFor(() => {
+      expect(ctxRef.hydrated).toBe(true)
+    })
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('QuotaExceededError')
+    })
+
+    let gradeRes!: { error?: string }
+    act(() => {
+      gradeRes = ctxRef.updateTargetGrade('demo-subj-9709', 'B')
+    })
+    setItemSpy.mockRestore()
+
+    expect(gradeRes.error).toBeUndefined()
+    expect(ctxRef.state.targetGrades['demo-subj-9709']).toBe('B')
+    expect(ctxRef.storageStatus).toBe('memory_fallback')
+    expect(ctxRef.statusMessage).toMatch(/memory/i)
+  })
+
+  it('filters full-paper breakdown chapters by paper mapping and disables editing for legacy papers', async () => {
+    const seed = createDemoSeedState('2026-12-09')
+    const mathP1Paper = seed.papers.find(
+      (p) => p.subject_id === 'demo-subj-9709' && p.subject_paper_id === 'demo-sp-9709-p1'
+    )!
+    const legacyPaper = {
+      ...mathP1Paper,
+      id: 'demo-paper-legacy-ui',
+      paper_code: '9709/LEGACY/22',
+      subject_paper_id: null,
+    }
+    window.sessionStorage.setItem(
+      DEMO_STORAGE_KEY,
+      JSON.stringify({
+        ...seed,
+        papers: [legacyPaper, ...seed.papers],
+      })
+    )
+
+    render(
+      <DemoProvider initialSeedDate="2026-12-09">
+        <DemoLogsView />
+      </DemoProvider>
+    )
+
+    // 1. Mapped Math P1 paper only offers P1 chapters (Ch 1 & Ch 2), not Statistics 1 (Ch 3) or Pure 3 (Ch 5)
+    const p1Btn = await screen.findByRole('button', {
+      name: new RegExp(`Question breakdown for ${mathP1Paper.paper_code}`, 'i'),
+    })
+    fireEvent.click(p1Btn)
+    const p1Dialog = await screen.findByRole('dialog')
+    const chapterSelect = within(p1Dialog).getByLabelText(/Breakdown row 1 chapter/i)
+    const optionTexts = Array.from(chapterSelect.querySelectorAll('option')).map((o) => o.textContent)
+    expect(optionTexts).toEqual([
+      'Select chapter…',
+      'Ch 1: Quadratics & Functions',
+      'Ch 2: Differentiation & Integration (P1)',
+    ])
+    fireEvent.click(within(p1Dialog).getByRole('button', { name: /^cancel$/i }))
+
+    // 2. Legacy paper (subject_paper_id: null) explains why editing is unsupported and disables Save
+    const legacyBtn = screen.getByRole('button', {
+      name: /Question breakdown for 9709\/LEGACY\/22/i,
+    })
+    fireEvent.click(legacyBtn)
+    const legacyDialog = await screen.findByRole('dialog')
+    expect(within(legacyDialog).getByRole('status').textContent).toMatch(/legacy paper/i)
+    expect(within(legacyDialog).queryByRole('button', { name: /save breakdown/i })).toBeNull()
+  })
+
+  it('starts unmapped paper breakdowns with blank inputs, rejects incomplete rows, distinguishes 0 from empty, and saves valid partial/complete breakdowns', async () => {
+    const seed = createDemoSeedState('2026-12-09')
+    const basePaper = seed.papers.find(
+      (p) => p.subject_id === 'demo-subj-9709' && p.subject_paper_id === 'demo-sp-9709-p1'
+    )!
+    const extraPapers = [
+      { ...basePaper, id: 'p-72-75', paper_code: '9709/12/HIGH/72', score_raw: 72, score_max: 75, accuracy_pct: 96 },
+      { ...basePaper, id: 'p-75-75', paper_code: '9709/12/FULL/75', score_raw: 75, score_max: 75, accuracy_pct: 100 },
+      { ...basePaper, id: 'p-0-75', paper_code: '9709/12/ZERO/0', score_raw: 0, score_max: 75, accuracy_pct: 0 },
+    ]
+    window.sessionStorage.setItem(
+      DEMO_STORAGE_KEY,
+      JSON.stringify({ ...seed, papers: [...extraPapers, ...seed.papers] })
+    )
+
+    render(
+      <DemoProvider initialSeedDate="2026-12-09">
+        <DemoLogsView />
+        <DemoStatsView />
+      </DemoProvider>
+    )
+
+    const initialStored = loadDemoState().state.paperQuestions.length
+
+    // 1. Existing saved breakdown remains intact
+    fireEvent.click(await screen.findByRole('button', { name: `Question breakdown for ${basePaper.paper_code}` }))
+    const existingDlg = await screen.findByRole('dialog')
+    expect((within(existingDlg).getByLabelText(/Breakdown row 1 chapter/i) as HTMLSelectElement).value).not.toBe('')
+    expect((within(existingDlg).getByLabelText(/Breakdown row 1 obtained marks/i) as HTMLInputElement).value).not.toBe('')
+    fireEvent.click(within(existingDlg).getByRole('button', { name: /^cancel$/i }))
+
+    // 2. High-scoring paper without breakdown starts blank (no inferred chapter or marks)
+    fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/HIGH/72' }))
+    const highDlg = await screen.findByRole('dialog')
+    const chSel = within(highDlg).getByLabelText(/Breakdown row 1 chapter/i) as HTMLSelectElement
+    const obtInput = within(highDlg).getByLabelText(/Breakdown row 1 obtained marks/i) as HTMLInputElement
+    const availInput = within(highDlg).getByLabelText(/Breakdown row 1 available marks/i) as HTMLInputElement
+    expect(chSel.value).toBe('')
+    expect(obtInput.value).toBe('')
+    expect(availInput.value).toBe('')
+
+    // Incomplete: missing chapter
+    fireEvent.click(within(highDlg).getByRole('button', { name: /save breakdown/i }))
+    expect(within(highDlg).getByRole('alert').textContent).toMatch(/select an eligible chapter/i)
+
+    // Incomplete: chapter selected, obtained empty ('') -> NOT coerced to 0
+    fireEvent.change(chSel, { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.click(within(highDlg).getByRole('button', { name: /save breakdown/i }))
+    expect(within(highDlg).getByRole('alert').textContent).toMatch(/enter obtained marks/i)
+
+    // Incomplete: available empty ('')
+    fireEvent.change(obtInput, { target: { value: '12' } })
+    fireEvent.click(within(highDlg).getByRole('button', { name: /save breakdown/i }))
+    expect(within(highDlg).getByRole('alert').textContent).toMatch(/enter available marks/i)
+
+    // Cancel preserves existing records & analytics
+    fireEvent.click(within(highDlg).getByRole('button', { name: /^cancel$/i }))
+    expect(loadDemoState().state.paperQuestions).toHaveLength(initialStored)
+
+    // 3. Valid partial breakdown on 72/75 saves cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/HIGH/72' }))
+    const highDlg2 = await screen.findByRole('dialog')
+    fireEvent.change(within(highDlg2).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(within(highDlg2).getByLabelText(/Breakdown row 1 obtained marks/i), { target: { value: '12' } })
+    fireEvent.change(within(highDlg2).getByLabelText(/Breakdown row 1 available marks/i), { target: { value: '15' } })
+    fireEvent.click(within(highDlg2).getByRole('button', { name: /save breakdown/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    // 4. Explicit '0' obtained marks on 0/75 saves cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/ZERO/0' }))
+    const zeroDlg = await screen.findByRole('dialog')
+    fireEvent.change(within(zeroDlg).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(within(zeroDlg).getByLabelText(/Breakdown row 1 obtained marks/i), { target: { value: '0' } })
+    fireEvent.change(within(zeroDlg).getByLabelText(/Breakdown row 1 available marks/i), { target: { value: '15' } })
+    fireEvent.click(within(zeroDlg).getByRole('button', { name: /save breakdown/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    // 5. Complete breakdown on 75/75 (35/35 + 40/40) saves cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/FULL/75' }))
+    const fullDlg = await screen.findByRole('dialog')
+    fireEvent.click(within(fullDlg).getByRole('button', { name: /add chapter row/i }))
+    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 1 obtained marks/i), { target: { value: '35' } })
+    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 1 available marks/i), { target: { value: '35' } })
+    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 2 chapter/i), { target: { value: 'demo-ch-9709-2' } })
+    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 2 obtained marks/i), { target: { value: '40' } })
+    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 2 available marks/i), { target: { value: '40' } })
+    fireEvent.click(within(fullDlg).getByRole('button', { name: /save breakdown/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    const finalQuestions = loadDemoState().state.paperQuestions
+    expect(finalQuestions).toHaveLength(initialStored + 4)
+    expect(finalQuestions.some((q) => q.paper_id === 'p-0-75' && q.marks_obtained === 0 && q.marks_available === 15)).toBe(true)
+  })
+
+  it('preserves null and no-longer-eligible saved breakdown mappings without substituting defaults, supports explicit remapping and cancellation', async () => {
+    const seed = createDemoSeedState('2026-12-09')
+    const basePaper = seed.papers.find(
+      (p) => p.subject_id === 'demo-subj-9709' && p.subject_paper_id === 'demo-sp-9709-p1'
+    )!
+    const nullChapPaper = {
+      ...basePaper,
+      id: 'p-null-ch',
+      paper_code: '9709/12/NULL/23',
+      score_raw: 50,
+      score_max: 75,
+    }
+    const staleChapPaper = {
+      ...basePaper,
+      id: 'p-stale-ch',
+      paper_code: '9709/12/STALE/23',
+      score_raw: 50,
+      score_max: 75,
+    }
+    const customQuestions = [
+      ...seed.paperQuestions,
+      {
+        id: 'pq-null-1',
+        paper_id: 'p-null-ch',
+        subject_id: 'demo-subj-9709',
+        chapter_id: null,
+        chapter_ids: [],
+        marks_obtained: 10,
+        marks_available: 15,
+      },
+      {
+        id: 'pq-stale-1',
+        paper_id: 'p-stale-ch',
+        subject_id: 'demo-subj-9709',
+        chapter_id: 'demo-ch-9709-3', // Statistics 1, not eligible for Pure 1
+        chapter_ids: ['demo-ch-9709-3'],
+        marks_obtained: 12,
+        marks_available: 15,
+      },
+    ]
+    window.sessionStorage.setItem(
+      DEMO_STORAGE_KEY,
+      JSON.stringify({
+        ...seed,
+        papers: [nullChapPaper, staleChapPaper, ...seed.papers],
+        paperQuestions: customQuestions,
+      })
+    )
+
+    render(
+      <DemoProvider initialSeedDate="2026-12-09">
+        <DemoLogsView />
+        <DemoStatsView />
+      </DemoProvider>
+    )
+
+    // 1. Null chapter_id is preserved as unmapped (never substituted with eligibleChapterIds[0])
+    fireEvent.click(await screen.findByRole('button', { name: 'Question breakdown for 9709/12/NULL/23' }))
+    const nullDlg = await screen.findByRole('dialog')
+    const nullSelect = within(nullDlg).getByLabelText(/Breakdown row 1 chapter/i) as HTMLSelectElement
+    expect(nullSelect.value).toBe('')
+    expect(within(nullDlg).getByText(/Currently unmapped/i)).toBeTruthy()
+    fireEvent.click(within(nullDlg).getByRole('button', { name: /save breakdown/i }))
+    expect(within(nullDlg).getByRole('alert').textContent).toMatch(/select an eligible chapter/i)
+    fireEvent.click(within(nullDlg).getByRole('button', { name: /^cancel$/i }))
+    expect(loadDemoState().state.paperQuestions.find((q) => q.id === 'pq-null-1')?.chapter_id).toBeNull()
+
+    // Explicit remap of null row succeeds and preserves unrelated records
+    fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/NULL/23' }))
+    const nullDlg2 = await screen.findByRole('dialog')
+    fireEvent.change(within(nullDlg2).getByLabelText(/Breakdown row 1 chapter/i), {
+      target: { value: 'demo-ch-9709-1' },
+    })
+    fireEvent.click(within(nullDlg2).getByRole('button', { name: /save breakdown/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(
+      loadDemoState().state.paperQuestions.find((q) => q.paper_id === 'p-null-ch')?.chapter_id
+    ).toBe('demo-ch-9709-1')
+
+    // 2. No-longer-eligible saved chapter_id is preserved & shown without silent replacement
+    fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/STALE/23' }))
+    const staleDlg = await screen.findByRole('dialog')
+    const staleSelect = within(staleDlg).getByLabelText(/Breakdown row 1 chapter/i) as HTMLSelectElement
+    expect(staleSelect.value).toBe('demo-ch-9709-3')
+    expect(within(staleDlg).getByText(/No longer eligible for this paper/i)).toBeTruthy()
+    fireEvent.click(within(staleDlg).getByRole('button', { name: /save breakdown/i }))
+    expect(within(staleDlg).getByRole('alert').textContent).toMatch(/eligible chapter mapped to this paper/i)
+    fireEvent.click(within(staleDlg).getByRole('button', { name: /^cancel$/i }))
+    expect(loadDemoState().state.paperQuestions.find((q) => q.id === 'pq-stale-1')?.chapter_id).toBe(
+      'demo-ch-9709-3'
+    )
+
+    // Explicit remap of stale row succeeds
+    fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/STALE/23' }))
+    const staleDlg2 = await screen.findByRole('dialog')
+    fireEvent.change(within(staleDlg2).getByLabelText(/Breakdown row 1 chapter/i), {
+      target: { value: 'demo-ch-9709-2' },
+    })
+    fireEvent.click(within(staleDlg2).getByRole('button', { name: /save breakdown/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(
+      loadDemoState().state.paperQuestions.find((q) => q.paper_id === 'p-stale-ch')?.chapter_id
+    ).toBe('demo-ch-9709-2')
   })
 })
