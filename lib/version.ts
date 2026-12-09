@@ -11,12 +11,12 @@ export interface ReleaseInfo {
  * and smoke-verification evidence are tracked separately.
  */
 export const CURRENT_RELEASE: ReleaseInfo = {
-  version: '1.3.4',
-  title: 'Database Availability Safeguard',
-  releaseDate: '2026-11-11',
+  version: '1.3.5',
+  title: 'Recruiter Guest Demo',
+  releaseDate: '2026-12-09',
   changes: [
-    'Atlas now runs lightweight scheduled database checks during quiet periods.',
-    'Keep-alive checks use read-only access and never modify student data.',
-    'Operational failures now return clear, safely logged status information.',
+    'Visitors can now explore Atlas without signing in via a clearly labelled sample-student demo.',
+    'All demo missions, chapter updates, and practice logs stay isolated in browser session storage and never touch real accounts.',
+    'Includes a dismissible three-step tour, project overview, and one-click demo reset.',
   ],
 }

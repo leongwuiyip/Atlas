@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.5] - 2026-12-09 (Local Release Candidate)
+
+### Added
+- Public `/demo` route tree (`/demo`, `/demo/subjects`, `/demo/subjects/[subjectId]`, `/demo/stats`, `/demo/logs`) and an **Explore demo** entry beside Google sign-in on `/login`.
+- Fictional sample student (`Maya Lin`) with three Cambridge International A-Level subjects (Mathematics 9709, Physics 9702, Chemistry 9701), chapter progress, daily missions, full-paper logs, and question-practice sessions.
+- Persistent **Demo — sample data** banner with one-click **Reset demo**, dismissible 3-step tour (**Plan today**, **Record practice**, **Understand progress**), **Project overview** dialog, and direct **Sign in** link.
+- Interactive mission completion, 10-minute undo, mission replacement, chapter notes/confidence updates, and full-paper / question-practice logging with live analytics recomputation via existing pure domain modules (`lib/xp.ts`, `lib/dashboard-state.ts`, `lib/practice-analytics.ts`, `lib/practice-trend.ts`, `lib/subject-chapters.ts`) and a browser-local readiness estimate modeled on the 35/25/40 weighting.
+
+### Security and isolation guarantees
+- Global authentication guards (`proxy.ts`, `lib/auth/route-guard.ts`, `app/(app)/layout.tsx`) and protected server actions remain untouched and are never bypassed.
+- Demo state is stored exclusively under `atlas_demo_state_v1` in browser `sessionStorage` (separate from authenticated `session-cache.ts` and Supabase cookies), validated with Zod (rejecting malformed, oversized, incompatible-schema, or prototype-pollution payloads), and falls back gracefully to in-memory state when storage is unavailable.
+- Demo components never import or invoke Supabase clients or production student-data mutations, and no demo records are transferred into real accounts.
+
+### Limitations and boundaries
+- Local release candidate only; not committed, pushed, tagged, or deployed to Production.
+- Milestone 5 (Target-Grade Marks Planner) is planned on this baseline and intentionally excluded; no Cambridge grade thresholds are simulated.
+- Subject enrollment, route/exam-date/target-grade editing, and Google Docs integration are disabled in demo mode.
+- Demo readiness is a browser-local estimate (not verified against a live PostgreSQL `compute_readiness_score` instance in this local release candidate).
+- Live Google OAuth authenticated-to-demo browser transitions require a hosted Supabase Auth session; local browser verification used a synthetic local auth stub and automated tests verify cache/state namespace isolation.
+- Requires no database migrations and no environment or Production configuration changes.
+
 ## [1.3.4] - 2026-11-11
 
 ### Added

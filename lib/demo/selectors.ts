@@ -1,0 +1,450 @@
+import type { DashboardData, SubjectReadiness } from '@/lib/actions/dashboard'
+import type { SubjectWithProgress } from '@/lib/actions/subjects'
+import { dateInTimeZone } from '@/lib/date'
+import {
+  attemptTrend,
+  bestFullPaper,
+  combinedChapterEvidence,
+  comparableComponentAnalytics,
+  computePredictedExamMark,
+  fullPaperCount,
+  fullPaperHistory,
+  markWeightedPaperAverage,
+  rankComponentEvidence,
+  withPracticeEligibility,
+} from '@/lib/practice-analytics'
+import { assembleComponentGroups, resolveChapterAccessibility } from '@/lib/subject-chapters'
+import type { StatsOverviewData } from '@/lib/session-cache'
+import type { IndicatorItem } from '@/components/papers/study-indicators'
+import type { ChapterAccuracy, UserChapter } from '@/types'
+import { buildDemoCatalogue, DEMO_USER_ID } from './seed'
+import type { DemoState, DemoSubjectBundle } from './types'
+
+function daysBetween(fromIso: string, toIso: string): number {
+  const [y1, m1, d1] = fromIso.split('-').map(Number)
+  const [y2, m2, d2] = toIso.split('-').map(Number)
+  const t1 = Date.UTC(y1, m1 - 1, d1)
+  const t2 = Date.UTC(y2, m2 - 1, d2)
+  return Math.round((t2 - t1) / 86_400_000)
+}
+
+/**
+ * Browser-local readiness calculation for demo mode.
+ *
+ * Modeled on the 35% notes / 25% confidence / 40% practice weighting in
+ * `public.compute_readiness_score(p_user_id, p_subject_id, p_stage)`, but executed
+ * purely in TypeScript without PostgreSQL access. Direct SQL-vs-TS parity was not
+ * verified against a local Postgres instance; demo UI surfaces disclose that this
+ * is a browser-local estimate.
+ */
+export function computeDemoStageReadiness(
+  bundle: DemoSubjectBundle,
+  state: DemoState,
+  stage: 'as' | 'a2'
+): number | null {
+  if (bundle.enrollment.study_route === 'unconfirmed') return null
+  if (stage === 'a2') {
+    if (bundle.enrollment.study_route === 'as_only') return null
+    if (bundle.enrollment.study_route === 'staged' && bundle.enrollment.current_stage !== 'a2') {
+      return null
+    }
+  }
+
+  const chapterIds = bundle.routeContext.chapters
+    .filter((ch) => {
+      if (!ch.isActive) return false
+      if (ch.stage === stage || ch.stage === 'shared') return true
+      if (ch.stage === 'route_dependent') {
+        return bundle.paperSelections.some(
+          (sel) =>
+            sel.stage === stage &&
+            ((sel.subject_paper_id && ch.paperIds.includes(sel.subject_paper_id)) ||
+              sel.component_name === ch.component)
+        )
+      }
+      return false
+    })
+    .map((ch) => ch.id)
+
+  const vChapters = chapterIds.length
+  if (vChapters === 0) return 0
+
+  let vNotes = 0
+  let vConf = 0
+
+  for (const id of chapterIds) {
+    const progress = state.chapterProgress[id]
+    if (progress?.notes_status === 'complete') vNotes += 1
+    if (progress?.confidence !== null && progress?.confidence !== undefined) {
+      vConf += progress.confidence / 5
+    }
+  }
+
+  const predicted = computePredictedExamMark(
+    bundle.subject.id,
+    stage,
+    state.papers,
+    state.practiceSessions,
+    bundle.routeContext
+  )
+
+  const practiceRatio =
+    predicted.availableMarks > 0 ? predicted.obtainedMarks / predicted.availableMarks : 0
+
+  const score =
+    (0.35 * (vNotes / vChapters) + 0.25 * (vConf / vChapters) + 0.4 * practiceRatio) * 100
+
+  return Math.round(score * 100) / 100
+}
+
+export function buildDemoDashboardData(state: DemoState): DashboardData {
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const localToday = dateInTimeZone(new Date(), state.profile.timezone)
+
+  const subject_readiness: SubjectReadiness[] = bundles.map((bundle) => {
+    const asReadiness = computeDemoStageReadiness(bundle, state, 'as')
+    const a2Readiness = computeDemoStageReadiness(bundle, state, 'a2')
+    const combinedReadiness =
+      bundle.enrollment.study_route === 'unconfirmed' ||
+      bundle.enrollment.study_route === 'full_level'
+        ? null
+        : asReadiness
+
+    const daysUntil = bundle.enrollment.exam_date
+      ? daysBetween(localToday, bundle.enrollment.exam_date)
+      : null
+
+    return {
+      user_subject_id: bundle.enrollment.id,
+      subject_id: bundle.subject.id,
+      subject_name: bundle.subject.name,
+      color_hex: bundle.subject.color_hex,
+      exam_date: bundle.enrollment.exam_date,
+      days_until: daysUntil,
+      study_route: bundle.enrollment.study_route,
+      current_stage: bundle.enrollment.current_stage,
+      as_readiness: asReadiness,
+      a2_readiness: a2Readiness,
+      readiness: combinedReadiness,
+    }
+  })
+
+  return {
+    profile: state.profile,
+    streak: state.streak,
+    today_missions: state.missions,
+    subject_readiness,
+    recent_xp_events: [],
+    has_exam_dates: subject_readiness.some((s) => s.exam_date !== null),
+    has_chapter_data: Object.keys(state.chapterProgress).length > 0,
+    has_unconfirmed_routes: false,
+  }
+}
+
+export function buildDemoSubjectsWithProgress(state: DemoState): SubjectWithProgress[] {
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const localToday = dateInTimeZone(new Date(), state.profile.timezone)
+
+  return bundles.map((bundle) => {
+    const accessibleChapters = bundle.chapters.filter((ch) => {
+      const linkedPaperIds = bundle.routeContext.chapters.find((c) => c.id === ch.id)?.paperIds ?? []
+      return resolveChapterAccessibility({
+        chapterStage: ch.stage,
+        chapterComponent: ch.component,
+        studyRoute: bundle.enrollment.study_route,
+        currentStage: bundle.enrollment.current_stage,
+        paperSelections: bundle.paperSelections,
+        linkedPaperIds,
+      })
+    })
+
+    let completed = 0
+    let inProgress = 0
+    let confSum = 0
+    let confCount = 0
+
+    for (const ch of accessibleChapters) {
+      const p = state.chapterProgress[ch.id]
+      if (p?.notes_status === 'complete') completed += 1
+      else if (p?.notes_status === 'in_progress') inProgress += 1
+      if (p?.confidence !== null && p?.confidence !== undefined) {
+        confSum += p.confidence
+        confCount += 1
+      }
+    }
+
+    const asReadiness = computeDemoStageReadiness(bundle, state, 'as')
+    const a2Readiness = computeDemoStageReadiness(bundle, state, 'a2')
+    const readiness =
+      bundle.enrollment.study_route === 'unconfirmed' ||
+      bundle.enrollment.study_route === 'full_level'
+        ? null
+        : asReadiness
+
+    const daysUntilExam = bundle.enrollment.exam_date
+      ? daysBetween(localToday, bundle.enrollment.exam_date)
+      : null
+
+    const paperAccuracy = markWeightedPaperAverage(
+      state.papers.filter((p) => p.subject_id === bundle.subject.id)
+    )
+
+    return {
+      subject: bundle.subject,
+      enrollment: bundle.enrollment,
+      paperSelections: bundle.paperSelections,
+      stageResults: [],
+      totalChapters: accessibleChapters.length,
+      completedChapters: completed,
+      inProgressChapters: inProgress,
+      avgConfidence: confCount > 0 ? Math.round((confSum / confCount) * 10) / 10 : null,
+      paperAccuracy,
+      readiness,
+      as_readiness: asReadiness,
+      a2_readiness: a2Readiness,
+      daysUntilExam,
+    }
+  })
+}
+
+export function buildDemoSubjectDetail(state: DemoState, subjectId: string) {
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const bundle = bundles.find((b) => b.subject.id === subjectId)
+  if (!bundle) return null
+
+  const localToday = dateInTimeZone(new Date(), state.profile.timezone)
+  const chapterPaperMap = new Map<string, string[]>(
+    bundle.routeContext.chapters.map((ch) => [ch.id, ch.paperIds])
+  )
+
+  const userChapters: UserChapter[] = bundle.chapters.map((ch) => {
+    const p = state.chapterProgress[ch.id]
+    return {
+      id: `demo-uc-${ch.id}`,
+      user_id: DEMO_USER_ID,
+      chapter_id: ch.id,
+      notes_status: p?.notes_status ?? 'none',
+      google_doc_url: null,
+      google_doc_id: null,
+      confidence_level: p?.confidence ?? null,
+      last_reviewed_at: p?.updated_at ?? null,
+      first_completed_at: p?.notes_status === 'complete' ? p.updated_at : null,
+      revision_count: 1,
+      personal_notes: null,
+      created_at: p?.updated_at ?? `${state.seedDate}T08:00:00.000Z`,
+      updated_at: p?.updated_at ?? `${state.seedDate}T08:00:00.000Z`,
+    }
+  })
+
+  const subjectQuestions = state.paperQuestions.filter((q) => q.subject_id === subjectId)
+  const subjectSessions = state.practiceSessions.filter((s) => s.subject_id === subjectId)
+  const evidence = combinedChapterEvidence(subjectQuestions, subjectSessions)
+  const chapterAccuracyMap = new Map(
+    evidence.map((row) => [row.chapterId, { obtained: row.raw, available: row.max }])
+  )
+
+  const groups = assembleComponentGroups({
+    chapters: bundle.chapters,
+    userChapters,
+    chapterPaperMap,
+    chapterAccuracyMap,
+    enrollment: bundle.enrollment,
+    paperSelections: bundle.paperSelections,
+  })
+
+  const accessibleChapters = groups.flatMap((g) => g.chapters).filter((c) => c.isAccessible !== false)
+  const completedChapters = accessibleChapters.filter((c) => c.userChapter?.notes_status === 'complete').length
+  const inProgressChapters = accessibleChapters.filter((c) => c.userChapter?.notes_status === 'in_progress').length
+  const confRows = accessibleChapters.filter((c) => c.userChapter?.confidence_level != null)
+  const avgConfidence =
+    confRows.length > 0
+      ? Math.round(
+          (confRows.reduce((sum, c) => sum + (c.userChapter?.confidence_level ?? 0), 0) / confRows.length) * 10
+        ) / 10
+      : null
+
+  return {
+    subject: bundle.subject,
+    enrollment: bundle.enrollment,
+    groups,
+    paperSelections: bundle.paperSelections,
+    stageResults: [],
+    totalChapters: accessibleChapters.length,
+    completedChapters,
+    inProgressChapters,
+    avgConfidence,
+    as_readiness: computeDemoStageReadiness(bundle, state, 'as'),
+    a2_readiness: computeDemoStageReadiness(bundle, state, 'a2'),
+    daysUntilExam: bundle.enrollment.exam_date
+      ? daysBetween(localToday, bundle.enrollment.exam_date)
+      : null,
+  }
+}
+
+export function buildDemoStatsOverview(state: DemoState, subjectId: string | null): StatsOverviewData {
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const routeContextMap = new Map(bundles.map((b) => [b.subject.id, b.routeContext]))
+
+  const normalizedSessions = state.practiceSessions.map((s) => {
+    const ctx = routeContextMap.get(s.subject_id)
+    return ctx ? withPracticeEligibility(s, ctx) : s
+  })
+
+  const trend = attemptTrend(state.papers, normalizedSessions, routeContextMap)
+  const filteredPapers = subjectId
+    ? state.papers.filter((p) => p.subject_id === subjectId)
+    : state.papers
+
+  const paperCount = fullPaperCount(filteredPapers)
+  const weightedAvg = markWeightedPaperAverage(filteredPapers)
+  const bestPaper = bestFullPaper(filteredPapers)
+  const bestStr = bestPaper ? `${bestPaper.accuracy_pct.toFixed(1)}%` : '—'
+
+  const summaryStats = [
+    { label: 'Papers logged', value: paperCount },
+    { label: 'Full-paper average', value: weightedAvg !== null ? `${weightedAvg.toFixed(1)}%` : '—' },
+    { label: 'Best full paper', value: bestStr },
+  ]
+
+  let componentStats: StatsOverviewData['componentStats'] = []
+  if (subjectId) {
+    const bundle = bundles.find((b) => b.subject.id === subjectId)
+    if (bundle) {
+      const rawComponents = bundle.subjectPapers.map((sp) => {
+        const stage = sp.stage_behavior === 'fixed_a2' ? 'a2' : sp.default_stage ?? 'as'
+        const analytics = comparableComponentAnalytics(filteredPapers, {
+          subject_id: subjectId,
+          stage,
+          subject_paper_id: sp.id,
+          paper_number: sp.paper_number,
+        })
+        return {
+          label: `Paper ${sp.paper_number} · ${sp.name}`,
+          count: analytics.count,
+          markWeightedAccuracyPct: analytics.markWeightedAccuracyPct,
+          averageRaw: analytics.averageRaw,
+          averageMax: analytics.averageMax,
+        }
+      }).filter((c) => c.count > 0)
+
+      componentStats = rankComponentEvidence(rawComponents)
+    }
+  }
+
+  const activeSubjectName = subjectId
+    ? (bundles.find((b) => b.subject.id === subjectId)?.subject.name ?? null)
+    : null
+
+  return {
+    subjectId,
+    trend,
+    trendSubjects: bundles.map((b) => ({
+      id: b.subject.id,
+      name: b.subject.name,
+      code: b.subject.code ?? undefined,
+    })),
+    summaryStats,
+    componentStats,
+    activeSubjectName,
+    timestamp: Date.now(),
+  }
+}
+
+export function buildDemoStatsChapterAccuracy(state: DemoState, subjectId: string | null): ChapterAccuracy[] {
+  if (!subjectId) return []
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const bundle = bundles.find((b) => b.subject.id === subjectId)
+  if (!bundle) return []
+
+  const subjectQuestions = state.paperQuestions.filter((q) => q.subject_id === subjectId)
+  const subjectSessions = state.practiceSessions.filter((s) => s.subject_id === subjectId)
+  const evidence = combinedChapterEvidence(subjectQuestions, subjectSessions)
+  const evidenceMap = new Map(evidence.map((e) => [e.chapterId, e]))
+
+  const rows: ChapterAccuracy[] = []
+  for (const ch of bundle.chapters) {
+    const ev = evidenceMap.get(ch.id)
+    if (!ev) continue
+    rows.push({
+      chapter_id: ch.id,
+      title: `Ch ${ch.number}: ${ch.title}`,
+      component: ch.component,
+      total_obtained: ev.raw,
+      total_available: ev.max,
+      accuracy_pct: ev.accuracyPct,
+      attempt_count: ev.attempts,
+    })
+  }
+  return rows.sort((a, b) => a.accuracy_pct - b.accuracy_pct)
+}
+
+export function buildDemoStatsStudyIndicators(state: DemoState, subjectId: string | null): IndicatorItem[] {
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const targetBundles = subjectId ? bundles.filter((b) => b.subject.id === subjectId) : bundles
+  const items: IndicatorItem[] = []
+
+  for (const bundle of targetBundles) {
+    const stages: ('as' | 'a2')[] =
+      bundle.enrollment.study_route === 'as_only' ? ['as'] : ['as', 'a2']
+
+    for (const stage of stages) {
+      const isLockedA2 = stage === 'a2' && bundle.enrollment.current_stage === 'as'
+      const isCurrentStage =
+        bundle.enrollment.current_stage === 'full' || bundle.enrollment.current_stage === stage
+      const predicted = computePredictedExamMark(
+        bundle.subject.id,
+        stage,
+        state.papers,
+        state.practiceSessions,
+        bundle.routeContext
+      )
+      const readinessScore = computeDemoStageReadiness(bundle, state, stage)
+
+      items.push({
+        subjectId: bundle.subject.id,
+        subjectName: bundle.subject.name,
+        subjectCode: bundle.subject.code ?? undefined,
+        stage,
+        isCurrentStage,
+        isLockedA2,
+        predicted,
+        readinessScore,
+        hasRecordedHistory: predicted.contributingAttemptCount > 0,
+      })
+    }
+  }
+
+  return items
+}
+
+export function buildDemoLogsData(state: DemoState, subjectId: string | null) {
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const orderedPapers = fullPaperHistory(state.papers)
+    .map((ev) => state.papers.find((p) => p.id === ev.id)!)
+    .filter(Boolean)
+
+  const filteredPapers = subjectId
+    ? orderedPapers.filter((p) => p.subject_id === subjectId)
+    : orderedPapers
+
+  const filteredSessions = (subjectId
+    ? state.practiceSessions.filter((s) => s.subject_id === subjectId)
+    : state.practiceSessions
+  )
+    .slice()
+    .sort((a, b) => b.session_date.localeCompare(a.session_date) || b.created_at.localeCompare(a.created_at))
+
+  return {
+    papers: filteredPapers,
+    untaggedPapers: filteredPapers.filter((p) => p.stage === null),
+    sessions: filteredSessions,
+    formSubjects: bundles.map((b) => b.formOption),
+    userSubjects: bundles.map((b) => ({
+      id: b.subject.id,
+      name: b.subject.name,
+      color_hex: b.subject.color_hex,
+      code: b.subject.code,
+    })),
+    catalogue: bundles,
+  }
+}
