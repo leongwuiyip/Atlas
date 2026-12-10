@@ -1,15 +1,17 @@
 'use client'
 
 import Link from 'next/link'
-import { Calendar, CheckCircle2, ChevronRight, Lock } from 'lucide-react'
+import { Archive, Calendar, CheckCircle2, ChevronRight, RotateCcw } from 'lucide-react'
 import ReadinessBar from '@/components/subjects/readiness-bar'
+import SubjectManager from '@/components/subjects/subject-manager'
 import { formatExamCountdown } from '@/lib/dashboard-display'
 import { useDemo } from '@/lib/demo/provider'
-import { buildDemoSubjectsWithProgress } from '@/lib/demo/selectors'
+import { buildDemoSubjectsManagementData } from '@/lib/demo/selectors'
 
 export function DemoSubjectsView() {
-  const { state } = useDemo()
-  const subjects = buildDemoSubjectsWithProgress(state)
+  const { state, addSubject, archiveSubject } = useDemo()
+  const { activeSubjects, archivedSubjects, availableSubjects } =
+    buildDemoSubjectsManagementData(state)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -27,20 +29,17 @@ export function DemoSubjectsView() {
             Subjects
           </h1>
           <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-            Select a subject to update chapter notes status and 1–5 confidence ratings. Readiness scores in demo mode are browser-local estimates.
+            Add or archive supported sample subjects, or open a subject to change its route, paper combination, target grade, exam date, and chapter progress. Readiness scores in demo mode are browser-local estimates.
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled
-          className="btn btn-ghost touch-target-btn"
-          title="Adding or archiving subjects is unavailable in demo mode"
-          style={{ minHeight: 44, opacity: 0.65, cursor: 'not-allowed', gap: 6 }}
-        >
-          <Lock size={14} aria-hidden="true" />
-          <span>Manage subjects (Sign in required)</span>
-        </button>
+        <SubjectManager
+          activeSubjects={activeSubjects}
+          availableSubjects={availableSubjects}
+          demoMode
+          onAddDemo={addSubject}
+          onArchiveDemo={archiveSubject}
+        />
       </div>
 
       <div
@@ -50,7 +49,7 @@ export function DemoSubjectsView() {
           gap: 16,
         }}
       >
-        {subjects.map((item) => {
+        {activeSubjects.map((item) => {
           const {
             subject,
             enrollment,
@@ -68,9 +67,11 @@ export function DemoSubjectsView() {
           const stageLabel =
             enrollment.study_route === 'full_level'
               ? 'Full A Level'
-              : enrollment.current_stage === 'a2'
-                ? 'Staged · A2'
-                : 'Staged · AS (A2 locked)'
+              : enrollment.study_route === 'as_only'
+                ? 'AS Level Only'
+                : enrollment.current_stage === 'a2'
+                  ? 'Staged · A2'
+                  : 'Staged · AS (A2 locked)'
 
           return (
             <Link
@@ -160,6 +161,69 @@ export function DemoSubjectsView() {
           )
         })}
       </div>
+
+      {archivedSubjects.length > 0 && (
+        <section aria-label="Archived sample subjects" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div>
+            <h2 className="text-heading-3" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Archive size={16} aria-hidden="true" />
+              Archived subjects ({archivedSubjects.length})
+            </h2>
+            <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Archived subjects stop generating new missions, while their chapter progress, past papers, and XP remain preserved.
+            </p>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {archivedSubjects.map(({ subject, completedChapters, totalChapters }) => (
+              <div
+                key={subject.id}
+                className="card"
+                style={{
+                  padding: '14px 18px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  opacity: 0.85,
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: subject.color_hex }} />
+                    <strong>{subject.name}</strong>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {subject.code} · Archived
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                    {completedChapters}/{totalChapters} chapters preserved
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Link
+                    href={`/demo/subjects/${subject.id}`}
+                    className="btn btn-ghost touch-target-btn"
+                    style={{ minHeight: 44, fontSize: '0.82rem' }}
+                  >
+                    Inspect
+                  </Link>
+                  <button
+                    type="button"
+                    className="btn btn-primary touch-target-btn"
+                    onClick={() => addSubject(subject.id)}
+                    aria-label={`Restore ${subject.name}`}
+                    style={{ minHeight: 44, fontSize: '0.82rem', gap: 6 }}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                    <span>Restore</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

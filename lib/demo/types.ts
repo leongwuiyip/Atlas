@@ -2,10 +2,14 @@ import type { DailyMission } from '@/lib/actions/dashboard'
 import type {
   Chapter,
   NotesStatus,
+  PaperSelectionInput,
   PaperWithSubject,
+  StudyRoute,
   Subject,
   SubjectPaper,
   SubjectPaperSelection,
+  SubjectStage,
+  SubjectStageResult,
   TargetGrade,
   UserSubject,
 } from '@/types'
@@ -16,7 +20,17 @@ import type {
   PracticeSessionRead,
 } from '@/types/practice-sessions'
 
-export const DEMO_SCHEMA_VERSION = 2
+export const DEMO_SCHEMA_VERSION = 4
+
+export interface DemoSubjectEnrollmentState {
+  is_archived: boolean
+  study_route: StudyRoute
+  current_stage: SubjectStage
+  a2_unlocked_at: string | null
+  a2_unlock_method: 'normal_transition' | 'manual' | null
+  exam_date: string | null
+  paper_selections: PaperSelectionInput[]
+}
 
 export interface DemoProfile {
   username: string
@@ -59,6 +73,8 @@ export interface DemoState {
   paperQuestions: DemoPaperQuestion[]
   practiceSessions: PracticeSessionRead[]
   targetGrades: Record<string, TargetGrade>
+  subjectEnrollments: Record<string, DemoSubjectEnrollmentState>
+  stageResults: SubjectStageResult[]
   tourDismissed: boolean
   tourStep: number
 }

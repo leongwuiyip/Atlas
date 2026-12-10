@@ -118,7 +118,27 @@ export function DemoStatsView() {
 
       {/* Chapter Accuracy */}
       {selectedSubjectId ? (
-        <LazyChapterAccuracyChart data={chapterAccuracy} />
+        <section
+          aria-labelledby="demo-chapter-accuracy-title"
+          className="card"
+          style={{ padding: 'var(--space-5)', display: 'grid', gap: 'var(--space-3)' }}
+        >
+          <div>
+            <h2 id="demo-chapter-accuracy-title" className="text-heading-3" style={{ margin: 0 }}>
+              Chapter &amp; Topic Accuracy (Current Route)
+            </h2>
+            <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+              Includes eligible past-paper questions and standalone practice for the active study route. Off-route and archived attempts remain preserved in Logs and Lifetime History.
+            </p>
+          </div>
+          {chapterAccuracy.length > 0 ? (
+            <LazyChapterAccuracyChart data={chapterAccuracy} />
+          ) : (
+            <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+              No current-route chapter evidence for this subject. Switch back to an active route or restore the subject to restore eligible chapter analytics.
+            </p>
+          )}
+        </section>
       ) : (
         <div className="card" style={{ padding: 18, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
           Select a subject tab above to inspect per-chapter accuracy breakdown.

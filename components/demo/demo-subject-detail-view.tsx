@@ -1,8 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowLeft, Calendar, CheckCircle2, Circle, Clock, Lock, Star } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowLeft, Award, CheckCircle2, Circle, Clock, Compass, Lock, RotateCcw, Star, Unlock } from 'lucide-react'
+import A2TransitionModal from '@/components/subjects/a2-transition-modal'
+import ExamDatePicker from '@/components/subjects/exam-date-picker'
 import ReadinessBar from '@/components/subjects/readiness-bar'
+import RouteSetupSheet from '@/components/subjects/route-setup-sheet'
 import TargetGradePicker from '@/components/subjects/target-grade-picker'
 import { formatExamCountdown } from '@/lib/dashboard-display'
 import { useDemo } from '@/lib/demo/provider'
@@ -11,7 +15,18 @@ import { CONFIDENCE_LEVELS, STATUS_CONFIG, STATUS_CYCLE } from '@/lib/subject-co
 import type { NotesStatus } from '@/types'
 
 export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
-  const { state, updateChapterNotes, updateChapterConfidence, updateTargetGrade } = useDemo()
+  const {
+    state,
+    updateChapterNotes,
+    updateChapterConfidence,
+    updateTargetGrade,
+    configureSubjectRoute,
+    transitionToA2,
+    updateExamDate,
+    addSubject,
+  } = useDemo()
+  const [routeOpen, setRouteOpen] = useState(false)
+  const [a2Open, setA2Open] = useState(false)
   const detail = buildDemoSubjectDetail(state, subjectId)
 
   if (!detail) {
@@ -35,6 +50,8 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
     subject,
     enrollment,
     groups,
+    paperSelections,
+    stageResults,
     totalChapters,
     completedChapters,
     inProgressChapters,
@@ -45,6 +62,22 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
   } = detail
 
   const countdown = daysUntilExam !== null ? formatExamCountdown(daysUntilExam) : null
+  const countdownColor =
+    daysUntilExam !== null && daysUntilExam < 0
+      ? 'var(--danger)'
+      : daysUntilExam !== null && daysUntilExam <= 14
+        ? 'var(--warning)'
+        : 'var(--text-secondary)'
+  const routeLabel =
+    enrollment.study_route === 'full_level'
+      ? 'Full A Level'
+      : enrollment.study_route === 'as_only'
+        ? 'AS Level Only'
+        : `Staged (${enrollment.current_stage?.toUpperCase()})`
+  const canUnlockA2 =
+    !enrollment.is_archived &&
+    (enrollment.study_route === 'as_only' ||
+      (enrollment.study_route === 'staged' && enrollment.current_stage === 'as'))
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 820 }}>
@@ -76,55 +109,86 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
               <h1 className="text-heading-1" style={{ margin: 0 }}>{subject.name}</h1>
             </div>
             <p style={{ margin: '4px 0 0', fontSize: '0.875rem', color: 'var(--text-muted)' }}>
-              Code {subject.code} · {enrollment.study_route === 'full_level' ? 'Full A Level' : `Staged (${enrollment.current_stage?.toUpperCase()})`}
+              Code {subject.code} · {routeLabel}
               {enrollment.target_grade ? ` · Target grade ${enrollment.target_grade}` : ''}
+              {enrollment.is_archived ? ' · Archived' : ''}
             </p>
+            {paperSelections.length > 0 && (
+              <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                Papers: {paperSelections.map((s) => `P${s.paper_number ?? '?'} ${s.component_name} (${s.stage.toUpperCase()})`).join(' · ')}
+              </p>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <TargetGradePicker
-              subjectId={subject.id}
-              currentGrade={enrollment.target_grade}
-              color={subject.color_hex}
-              demoMode
-              onSelectGrade={(g) => updateTargetGrade(subject.id, g)}
-            />
-            {countdown && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '6px 12px',
-                  borderRadius: 'var(--radius-full)',
-                  background: 'var(--bg-overlay)',
-                  fontSize: '0.8rem',
-                  color: 'var(--text-secondary)',
-                }}
+            {!enrollment.is_archived ? (
+              <>
+                <TargetGradePicker
+                  subjectId={subject.id}
+                  currentGrade={enrollment.target_grade}
+                  color={subject.color_hex}
+                  demoMode
+                  onSelectGrade={(g) => updateTargetGrade(subject.id, g)}
+                />
+                <ExamDatePicker
+                  key={`${subject.id}-${enrollment.exam_date ?? 'none'}`}
+                  subjectId={subject.id}
+                  currentDate={enrollment.exam_date}
+                  countdownLabel={countdown}
+                  countdownColor={countdownColor}
+                  demoMode
+                  onSelectDate={(d) => updateExamDate(subject.id, d)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost touch-target-btn"
+                  onClick={() => setRouteOpen(true)}
+                  style={{ minHeight: 44, fontSize: '0.8125rem', gap: 6 }}
+                >
+                  <Compass size={14} aria-hidden="true" />
+                  <span>Route &amp; papers</span>
+                </button>
+                {canUnlockA2 && (
+                  <button
+                    type="button"
+                    className="btn btn-primary touch-target-btn"
+                    onClick={() => setA2Open(true)}
+                    style={{ minHeight: 44, fontSize: '0.8125rem', gap: 6 }}
+                  >
+                    <Unlock size={14} aria-hidden="true" />
+                    <span>Unlock A2</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary touch-target-btn"
+                onClick={() => addSubject(subject.id)}
+                style={{ minHeight: 44, fontSize: '0.8125rem', gap: 6 }}
               >
-                <Calendar size={13} aria-hidden="true" />
-                {countdown}
-              </span>
+                <RotateCcw size={14} aria-hidden="true" />
+                <span>Restore subject</span>
+              </button>
             )}
-            <span
-              title="Study route and exam date edits are disabled in demo mode"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 12px',
-                borderRadius: 'var(--radius-full)',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: '0.75rem',
-                color: 'var(--text-muted)',
-              }}
-            >
-              <Lock size={12} aria-hidden="true" />
-              Route &amp; exam date locked in demo
-            </span>
           </div>
         </div>
+
+        {enrollment.is_archived && (
+          <div
+            role="status"
+            style={{
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              fontSize: '0.82rem',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            This sample subject is currently archived. Progress and past papers are preserved, while new missions and route edits are paused until restored.
+          </div>
+        )}
 
         {/* Summary Metrics */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
@@ -172,6 +236,97 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
             Demo readiness is a browser-local estimate (35% notes, 25% confidence, 40% practice) and is not executed against the database RPC.
           </p>
         </div>
+
+        {(enrollment.current_stage === 'a2' || enrollment.current_stage === 'full' || stageResults.length > 0) && (() => {
+          const asResult = stageResults.find((r) => r.stage === 'as')
+          const seriesLabel =
+            asResult?.exam_series === 'may_jun'
+              ? 'May/Jun'
+              : asResult?.exam_series === 'oct_nov'
+                ? 'Oct/Nov'
+                : asResult?.exam_series === 'feb_mar'
+                  ? 'Feb/Mar'
+                  : asResult?.exam_series
+          return (
+            <div
+              style={{
+                padding: '14px 16px',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-md)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  AS Result Context
+                </span>
+                {asResult?.carry_forward && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      color: 'var(--success)',
+                      background: 'rgba(121, 169, 139, 0.12)',
+                      padding: '2px 8px',
+                      borderRadius: 4,
+                    }}
+                  >
+                    <CheckCircle2 size={12} aria-hidden="true" />
+                    Carried Forward
+                  </span>
+                )}
+              </div>
+
+              {asResult ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Award size={18} color={subject.color_hex} aria-hidden="true" />
+                    <div>
+                      <span style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {asResult.score_obtained} / {asResult.score_maximum}
+                      </span>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: 6 }}>
+                        ({((asResult.score_obtained / asResult.score_maximum) * 100).toFixed(1)}%)
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        textTransform: 'capitalize',
+                        color: asResult.result_type === 'actual' ? 'var(--text-primary)' : 'var(--warning)',
+                        background: 'var(--bg-overlay)',
+                        padding: '2px 8px',
+                        borderRadius: 4,
+                      }}
+                    >
+                      {asResult.result_type === 'actual' ? 'Official Actual' : `${asResult.result_type} (Estimate)`}
+                    </span>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {seriesLabel} {asResult.exam_year}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
+                  No AS examination result recorded yet.
+                </div>
+              )}
+
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', paddingTop: 6 }}>
+                AS marks are stored locally for this demo session; official Cambridge grade thresholds are not computed locally.
+              </div>
+            </div>
+          )
+        })()}
       </section>
 
       {/* Component Groups */}
@@ -316,6 +471,38 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
           )
         })}
       </div>
+
+      {routeOpen && (
+        <RouteSetupSheet
+          key={`route-${subject.id}-${enrollment.study_route}-${enrollment.current_stage}`}
+          isOpen={routeOpen}
+          onClose={() => setRouteOpen(false)}
+          enrollment={enrollment}
+          subject={subject}
+          initialPaperSelections={paperSelections.map((s) => ({
+            component_name: s.component_name,
+            paper_number: s.paper_number,
+            stage: s.stage,
+          }))}
+          demoMode
+          onSubmitDemo={({ route, paperSelections: nextSelections }) =>
+            configureSubjectRoute(subject.id, route, nextSelections)
+          }
+        />
+      )}
+
+      {a2Open && (
+        <A2TransitionModal
+          key={`a2-${subject.id}-${enrollment.study_route}-${enrollment.current_stage}`}
+          isOpen={a2Open}
+          onClose={() => setA2Open(false)}
+          enrollment={enrollment}
+          subject={subject}
+          paperSelections={paperSelections}
+          demoMode
+          onSubmitDemo={(input) => transitionToA2(subject.id, input)}
+        />
+      )}
     </div>
   )
 }

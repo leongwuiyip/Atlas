@@ -3,9 +3,10 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import React from 'react'
 
+let mockSearchParams = new URLSearchParams()
 vi.mock('next/navigation', () => ({
   usePathname: () => '/demo',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => mockSearchParams,
   useRouter: () => ({
     push: vi.fn(),
     refresh: vi.fn(),
@@ -35,8 +36,21 @@ vi.mock('@/lib/supabase/actions', () => ({
 }))
 
 const mockUpdateTargetGrade = vi.fn().mockResolvedValue({})
+const mockUpdateExamDate = vi.fn().mockResolvedValue({})
+const mockAddSubjectEnrollment = vi.fn().mockResolvedValue({ data: null })
+const mockArchiveSubjectEnrollment = vi.fn().mockResolvedValue({})
 vi.mock('@/lib/actions/subjects', () => ({
   updateTargetGrade: (...args: unknown[]) => mockUpdateTargetGrade(...args),
+  updateExamDate: (...args: unknown[]) => mockUpdateExamDate(...args),
+  addSubjectEnrollment: (...args: unknown[]) => mockAddSubjectEnrollment(...args),
+  archiveSubjectEnrollment: (...args: unknown[]) => mockArchiveSubjectEnrollment(...args),
+}))
+
+const mockConfigureSubjectRoute = vi.fn().mockResolvedValue({})
+const mockTransitionToA2 = vi.fn().mockResolvedValue({})
+vi.mock('@/lib/actions/route', () => ({
+  configureSubjectRoute: (...args: unknown[]) => mockConfigureSubjectRoute(...args),
+  transitionToA2: (...args: unknown[]) => mockTransitionToA2(...args),
 }))
 
 const mockCreatePracticeSession = vi.fn().mockResolvedValue({ data: null })
@@ -70,6 +84,10 @@ import SubjectReadinessList from '@/components/dashboard/subject-readiness-list'
 import { LogPaperModal } from '@/components/papers/log-paper-modal'
 import { LogQuestionsModal } from '@/components/papers/log-questions-modal'
 import TargetGradePicker from '@/components/subjects/target-grade-picker'
+import RouteSetupSheet from '@/components/subjects/route-setup-sheet'
+import A2TransitionModal from '@/components/subjects/a2-transition-modal'
+import SubjectManager from '@/components/subjects/subject-manager'
+import ExamDatePicker from '@/components/subjects/exam-date-picker'
 import { buildDemoCatalogue, createDemoSeedState } from '@/lib/demo/seed'
 import { DemoShell } from '@/components/demo/demo-shell'
 import { DemoDashboardView } from '@/components/demo/demo-dashboard-view'
@@ -83,6 +101,7 @@ import { DEMO_STORAGE_KEY, loadDemoState, MAX_SAVED_STATE_BYTES } from '@/lib/de
 describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
   beforeEach(() => {
     window.sessionStorage.clear()
+    mockSearchParams = new URLSearchParams()
     mockUpdateTargetGrade.mockClear()
   })
 
@@ -832,12 +851,13 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     fireEvent.change(variantSel, { target: { value: '3' } })
     expect(within(dlg).getByText('9709/13/May/Jun/23')).toBeTruthy()
 
-    // Switching subject to Physics (9702) filters out locked A2 papers (only P1 and P2 AS available)
+    // Switching subject to Physics (9702) filters out locked A2 papers (only P1, P2, P3 AS available)
     fireEvent.change(subjectSel, { target: { value: 'demo-subj-9702' } })
     await waitFor(() => {
       expect(Array.from(paperSel.querySelectorAll('option')).map((o) => o.value)).toEqual([
         'demo-sp-9702-p1',
         'demo-sp-9702-p2',
+        'demo-sp-9702-p3',
       ])
     })
     expect(within(dlg).getByText('9702/13/May/Jun/23')).toBeTruthy()
@@ -1022,5 +1042,296 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/Simulated demo adapter failure/i)
     expect(mockLogPaper).not.toHaveBeenCalled()
     expect(mockCreateBrowserClient).not.toHaveBeenCalled()
+  })
+
+  it('fails closed in RouteSetupSheet, A2TransitionModal, SubjectManager, and ExamDatePicker demoMode without calling server actions', async () => {
+    const seed = createDemoSeedState('2026-12-10')
+    const bundles = buildDemoCatalogue('2026-12-10', seed.subjectEnrollments, { includeUnenrolled: true })
+    const mathBundle = bundles.find((b) => b.subject.code === '9709')!
+
+    // 1. RouteSetupSheet missing onSubmitDemo
+    const { unmount: u1 } = render(
+      <RouteSetupSheet
+        isOpen
+        enrollment={mathBundle.enrollment}
+        subject={mathBundle.subject}
+        initialPaperSelections={mathBundle.paperSelections}
+        demoMode
+        onClose={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Route/i }))
+    expect(await screen.findByText(/Demo route handler is unavailable/i)).toBeTruthy()
+    expect(mockConfigureSubjectRoute).not.toHaveBeenCalled()
+    u1()
+
+    // 2. A2TransitionModal missing onSubmitDemo
+    const { unmount: u2 } = render(
+      <A2TransitionModal
+        isOpen
+        enrollment={{ ...mathBundle.enrollment, current_stage: 'as' }}
+        subject={mathBundle.subject}
+        paperSelections={mathBundle.paperSelections}
+        demoMode
+        onClose={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Early Unlock \/ Preview A2/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /Unlock Now/i }))
+    expect(await screen.findByText(/Demo A2 transition handler is unavailable/i)).toBeTruthy()
+    expect(mockTransitionToA2).not.toHaveBeenCalled()
+    u2()
+
+    // 3. SubjectManager missing onAddDemo / onArchiveDemo
+    const { unmount: u3 } = render(
+      <SubjectManager
+        activeSubjects={bundles.slice(0, 3).map((b) => ({
+          enrollment: b.enrollment,
+          subject: b.subject,
+          totalChapters: b.chapters.length,
+          completedChapters: 0,
+          inProgressChapters: 0,
+          avgConfidence: null,
+          as_readiness: 50,
+          a2_readiness: null,
+          paperAccuracy: null,
+          readiness: 50,
+          daysUntilExam: null,
+        }))}
+        availableSubjects={bundles.slice(3).map((b) => b.subject)}
+        demoMode
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Add or remove/i }))
+    const addButtons = await screen.findAllByRole('button', { name: /^Add$/i })
+    fireEvent.click(addButtons[0])
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Demo subject handler is unavailable/i)
+    expect(mockAddSubjectEnrollment).not.toHaveBeenCalled()
+    expect(mockArchiveSubjectEnrollment).not.toHaveBeenCalled()
+    u3()
+
+    // 4. ExamDatePicker missing onSelectDate
+    render(
+      <ExamDatePicker
+        subjectId={mathBundle.subject.id}
+        currentDate={mathBundle.enrollment.exam_date}
+        countdownLabel="44d"
+        countdownColor="var(--text-secondary)"
+        demoMode
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Exam date:/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /Clear exam date/i }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Demo exam-date handler is unavailable/i)
+    expect(mockUpdateExamDate).not.toHaveBeenCalled()
+    expect(mockCreateBrowserClient).not.toHaveBeenCalled()
+  })
+
+  it('supports adding, archiving, and restoring sample subjects in DemoSubjectsView', async () => {
+    render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoSubjectsView />
+      </DemoProvider>
+    )
+
+    // Initially 3 active subjects; open SubjectManager via "Add or remove" and add Further Mathematics (9231)
+    fireEvent.click(await screen.findByRole('button', { name: /Add or remove/i }))
+    const fmLabel = await screen.findByText('Further Mathematics')
+    const fmRow = fmLabel.closest('div')!.parentElement!.parentElement!.parentElement!
+    fireEvent.click(within(fmRow).getByRole('button', { name: /^Add$/i }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Further Mathematics/i })).toBeTruthy()
+    })
+
+    // Archive Further Mathematics and verify Archived subjects section appears with Restore
+    fireEvent.click(await screen.findByRole('button', { name: /Add or remove/i }))
+    const removeFmBtn = await screen.findByTitle('Remove Further Mathematics')
+    fireEvent.click(removeFmBtn)
+    const confirmRemoveBtn = await screen.findByRole('button', { name: /Remove subject/i })
+    fireEvent.click(confirmRemoveBtn)
+
+    await waitFor(() => {
+      expect(screen.getByText(/Archived subjects \(1\)/i)).toBeTruthy()
+    })
+    const restoreBtn = await screen.findByRole('button', { name: /Restore Further Mathematics/i })
+    fireEvent.click(restoreBtn)
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Further Mathematics/i })).toBeTruthy()
+    })
+    expect(mockAddSubjectEnrollment).not.toHaveBeenCalled()
+    expect(mockArchiveSubjectEnrollment).not.toHaveBeenCalled()
+  })
+
+  it('supports exam date set/clear and route switching in DemoSubjectDetailView', async () => {
+    render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoSubjectDetailView subjectId="demo-subj-9709" />
+      </DemoProvider>
+    )
+
+    // Open ExamDatePicker popover, clear existing exam date, then set a new one
+    fireEvent.click(await screen.findByRole('button', { name: /Exam date:/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /Clear exam date/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Set exam date/i })).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Set exam date/i }))
+    const dateInput = await screen.findByLabelText(/^Exam date$/i) as HTMLInputElement
+    fireEvent.change(dateInput, { target: { value: '2027-05-15' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Exam date: \d+d/i })).toBeTruthy()
+    })
+
+    // Open Route & papers and switch Mathematics to AS Level Only
+    fireEvent.click(screen.getByRole('button', { name: /Route & papers/i }))
+    const routeDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(routeDialog).getByRole('radio', { name: /AS Level Only/i }))
+    fireEvent.click(within(routeDialog).getByRole('button', { name: /Confirm Route/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/AS Level Only/i)).toBeTruthy()
+    })
+    expect(mockUpdateExamDate).not.toHaveBeenCalled()
+    expect(mockConfigureSubjectRoute).not.toHaveBeenCalled()
+  })
+
+  it('supports editing an existing demo full paper and displays off-route historical badges in DemoLogsView', async () => {
+    const seed = createDemoSeedState('2026-12-10')
+    // Switch Math to as_only so demo-ps-2 (Mechanics/Pure 3) is off-route
+    const asOnlyState = {
+      ...seed,
+      subjectEnrollments: {
+        ...seed.subjectEnrollments,
+        'demo-subj-9709': {
+          ...seed.subjectEnrollments['demo-subj-9709'],
+          study_route: 'as_only' as const,
+          current_stage: 'as' as const,
+          a2_unlocked_at: null,
+          a2_unlock_method: null,
+          paper_selections: [
+            { component_name: 'Pure 1', paper_number: 1, stage: 'as' as const },
+            { component_name: 'Pure 2', paper_number: 2, stage: 'as' as const },
+          ],
+        },
+      },
+    }
+    window.sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(asOnlyState))
+
+    render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoLogsView />
+      </DemoProvider>
+    )
+
+    // Switch to Question Practice tab to see off-route historical badge for demo-ps-2
+    fireEvent.click(await screen.findByRole('tab', { name: /Question Practice/i }))
+    expect(await screen.findByText(/Historical · off-route/i)).toBeTruthy()
+
+    // Switch back to Full Papers tab and edit existing full paper (demo-paper-3: 9702/22/M/J/24)
+    fireEvent.click(screen.getByRole('tab', { name: /Full Papers/i }))
+    const editBtn = await screen.findByRole('button', { name: /Edit paper 9702\/22\/M\/J\/24/i })
+    fireEvent.click(editBtn)
+    const editDialog = await screen.findByRole('dialog')
+    expect(within(editDialog).getByText(/Edit Past Paper/i)).toBeTruthy()
+
+    const nextBtn = within(editDialog).getByRole('button', { name: /Next → Add Questions/i }) as HTMLButtonElement
+    await waitFor(() => expect(nextBtn.disabled).toBe(false))
+    fireEvent.click(nextBtn)
+
+    const qNumInputs = await within(editDialog).findAllByLabelText(/Question \d+ number/i) as HTMLInputElement[]
+    qNumInputs.forEach((input, idx) => {
+      if (!input.value.trim()) {
+        fireEvent.change(input, { target: { value: idx === 0 ? '2(a)' : `${idx + 1}` } })
+      }
+    })
+    fireEvent.change(qNumInputs[0], { target: { value: '2(a)' } })
+    const q1Max = within(editDialog).getByLabelText(/Question 1 marks available/i) as HTMLInputElement
+    fireEvent.change(q1Max, { target: { value: '15' } })
+    const q1Got = within(editDialog).getByLabelText(/Question 1 marks obtained/i) as HTMLInputElement
+    fireEvent.change(q1Got, { target: { value: '14' } })
+    fireEvent.click(within(editDialog).getByRole('button', { name: /Save Changes/i }))
+
+    await waitFor(() => {
+      const alert = within(editDialog).queryByRole('alert')
+      if (alert) throw new Error(`Unexpected alert: ${alert.textContent}`)
+      expect(within(editDialog).getByText(/Changes Saved!/i)).toBeTruthy()
+    })
+    const updatedPaperQuestions = loadDemoState().state.paperQuestions.filter(
+      (q) => q.paper_id === 'demo-paper-3'
+    )
+    expect(updatedPaperQuestions.some((q) => q.question_number === '2(a)' && q.marks_obtained === 14)).toBe(true)
+    expect(mockUpdatePaper).not.toHaveBeenCalled()
+    expect(mockLogPaper).not.toHaveBeenCalled()
+  })
+
+  it('persists and displays AS Result Context after unlocking A2 in DemoSubjectDetailView without calling server actions', async () => {
+    const { unmount } = render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoSubjectDetailView subjectId="demo-subj-9702" />
+      </DemoProvider>
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /Unlock A2/i }))
+    const a2Dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(a2Dialog).getByRole('button', { name: /Completed AS Exams/i }))
+    fireEvent.change(await within(a2Dialog).findByLabelText(/Score Obtained/i), { target: { value: '86' } })
+    fireEvent.change(within(a2Dialog).getByLabelText(/Total Available/i), { target: { value: '100' } })
+    fireEvent.click(within(a2Dialog).getByRole('button', { name: /^Unlock A2$/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('86 / 100')).toBeTruthy()
+      expect(screen.getByText('(86.0%)')).toBeTruthy()
+      expect(screen.getByText('Official Actual')).toBeTruthy()
+      expect(screen.getByText('Carried Forward')).toBeTruthy()
+    })
+    unmount()
+
+    // Re-mount simulates refresh/navigation and preserves AS Result Context
+    render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoSubjectDetailView subjectId="demo-subj-9702" />
+      </DemoProvider>
+    )
+    expect(await screen.findByText('86 / 100')).toBeTruthy()
+    expect(mockTransitionToA2).not.toHaveBeenCalled()
+  })
+
+  it('labels DemoStatsView chapter accuracy as Current Route and excludes/restores off-route full-paper questions across route switches', async () => {
+    render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoStatsView />
+        <DemoSubjectDetailView subjectId="demo-subj-9709" />
+      </DemoProvider>
+    )
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Mathematics' }))
+    expect(await screen.findByText(/Chapter & Topic Accuracy \(Current Route\)/i)).toBeTruthy()
+    // Before switch: Pure 3 Ch 5 (42/55 -> 76.4%) is shown in DemoSubjectDetailView
+    expect(screen.getByText(/Practice avg 76\.4%/)).toBeTruthy()
+
+    // Switch Mathematics to AS Level Only (Pure 1 + Pure 2) -> Pure 3 paper questions become off-route
+    fireEvent.click(screen.getByRole('button', { name: /Route & papers/i }))
+    const routeDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(routeDialog).getByRole('radio', { name: /AS Level Only/i }))
+    fireEvent.click(within(routeDialog).getByRole('button', { name: /Confirm Route/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Practice avg 76\.4%/)).toBeNull()
+    })
+
+    // Switch back to Full A Level (Pure Mathematics, Mechanics & Statistics 1) -> 76.4% restored
+    fireEvent.click(screen.getByRole('button', { name: /Route & papers/i }))
+    const routeDialog2 = await screen.findByRole('dialog')
+    fireEvent.click(within(routeDialog2).getByRole('radio', { name: /Full A Level/i }))
+    fireEvent.click(await within(routeDialog2).findByText(/Pure Mathematics, Mechanics & Statistics 1/i))
+    fireEvent.click(within(routeDialog2).getByRole('button', { name: /Confirm Route/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/Practice avg 76\.4%/)).toBeTruthy()
+    })
   })
 })

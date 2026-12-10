@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.7] - 2026-12-10
+
+> Note: Intended release/merge date `2026-12-10` is subject to confirmation at the merge gate.
+
+### Added
+- **Study-Route, Stage & Paper-Combination Switching (Demo)**: `/demo/subjects/[subjectId]` reuses `RouteSetupSheet`, `PaperSelectionPanel`, and `A2TransitionModal` in explicit fail-closed demo mode so visitors can switch among supported routes (`as_only`, `staged`, `full_level`), unlock A2 with validated AS stage-result persistence (`AS Result Context`, without computing official Cambridge thresholds locally), and select valid paper combinations. Chapter accessibility, paper logging options, readiness estimates, `withPracticeEligibility`, and current-route chapter accuracy (`Chapter & Topic Accuracy (Current Route)`) update coherently, while off-route practice and papers remain preserved as history and regain eligibility if switched back.
+- **Add, Archive & Restore Sample Subjects**: `/demo/subjects` reuses `SubjectManager` in demo mode across all 5 supported MVP demo subjects (`9709` Mathematics, `9702` Physics, `9701` Chemistry, `9231` Further Mathematics, `9618` Computer Science), enforcing the 1–5 active-subject bounds, skipping pending missions for archived subjects (`subject_archived`) so they do not reappear on restore, and preserving completed missions, chapter progress, papers, practice, and XP.
+- **Editable Sample Exam Dates**: `/demo/subjects/[subjectId]` reuses `ExamDatePicker` in demo mode to set, change, or clear exam dates and recompute countdowns.
+- **Full-Paper Editing in Demo**: `/demo/logs` allows reopening and editing demo full papers (preserving question labels such as `2(a)` and chapter mappings) via `LogPaperModal` in edit mode while keeping legacy papers without paper identity read-only.
+- **Saved-State Compatibility & Relationship Validation**: `parseDemoState` (`DEMO_SCHEMA_VERSION = 4`) upgrades valid `v1` (`v1.3.5`), `v2` (`v1.3.6`), and `v3` saved sessions with default `subjectEnrollments` and `stageResults: []` without losing valid activity, while validating enrollment keys, route/stage/paper combinations, stage results, and cross-record references (recovering invalid saved states to fresh sample data).
+
+### Limitations and boundaries
+- Release candidate for v1.3.7 (`codex/v1.3.7-recruiter-demo`); requires no database migrations or Production configuration changes.
+- Target-Grade Marks Planner (Milestone 5) remains planned and excluded; demo readiness remains a browser-local estimate without direct PostgreSQL `compute_readiness_score` execution.
+
 ## [1.3.6] - 2026-12-10
 
 ### Added

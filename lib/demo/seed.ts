@@ -4,6 +4,7 @@ import { computeLevel, computeLevelTitle } from '@/lib/xp'
 import { withPracticeEligibility } from '@/lib/practice-analytics'
 import type {
   Chapter,
+  PaperSelectionInput,
   PaperWithSubject,
   Subject,
   SubjectPaper,
@@ -17,6 +18,7 @@ import {
   type DemoPaperQuestion,
   type DemoState,
   type DemoSubjectBundle,
+  type DemoSubjectEnrollmentState,
 } from './types'
 
 export const DEMO_USER_ID = 'demo-sample-student'
@@ -28,8 +30,65 @@ function addDays(isoDate: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10)
 }
 
-export function buildDemoCatalogue(referenceDate = dateInTimeZone(new Date(), DEMO_TIMEZONE)): DemoSubjectBundle[] {
+export function buildDefaultDemoSubjectEnrollments(
+  referenceDate = dateInTimeZone(new Date(), DEMO_TIMEZONE)
+): Record<string, DemoSubjectEnrollmentState> {
+  return {
+    'demo-subj-9709': {
+      is_archived: false,
+      study_route: 'staged',
+      current_stage: 'a2',
+      a2_unlocked_at: `${addDays(referenceDate, -30)}T08:00:00.000Z`,
+      a2_unlock_method: 'normal_transition',
+      exam_date: addDays(referenceDate, 44),
+      paper_selections: [
+        { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+        { component_name: 'Statistics 1', paper_number: 5, stage: 'as' },
+        { component_name: 'Pure 3', paper_number: 3, stage: 'a2' },
+        { component_name: 'Mechanics', paper_number: 4, stage: 'a2' },
+      ],
+    },
+    'demo-subj-9702': {
+      is_archived: false,
+      study_route: 'staged',
+      current_stage: 'as',
+      a2_unlocked_at: null,
+      a2_unlock_method: null,
+      exam_date: addDays(referenceDate, 29),
+      paper_selections: [
+        { component_name: 'Multiple Choice (AS)', paper_number: 1, stage: 'as' },
+        { component_name: 'AS Level Structured Questions', paper_number: 2, stage: 'as' },
+        { component_name: 'Advanced Practical Skills', paper_number: 3, stage: 'as' },
+        { component_name: 'A Level Structured Questions', paper_number: 4, stage: 'a2' },
+        { component_name: 'Planning, Analysis and Evaluation', paper_number: 5, stage: 'a2' },
+      ],
+    },
+    'demo-subj-9701': {
+      is_archived: false,
+      study_route: 'full_level',
+      current_stage: 'full',
+      a2_unlocked_at: `${addDays(referenceDate, -45)}T08:00:00.000Z`,
+      a2_unlock_method: 'normal_transition',
+      exam_date: addDays(referenceDate, 57),
+      paper_selections: [
+        { component_name: 'Multiple Choice (AS)', paper_number: 1, stage: 'as' },
+        { component_name: 'AS Level Structured Questions', paper_number: 2, stage: 'as' },
+        { component_name: 'Advanced Practical Skills', paper_number: 3, stage: 'as' },
+        { component_name: 'A Level Structured Questions', paper_number: 4, stage: 'a2' },
+        { component_name: 'Planning, Analysis and Evaluation', paper_number: 5, stage: 'a2' },
+      ],
+    },
+  }
+}
+
+export function buildDemoCatalogue(
+  referenceDate = dateInTimeZone(new Date(), DEMO_TIMEZONE),
+  subjectEnrollments?: Record<string, DemoSubjectEnrollmentState>,
+  options?: { includeArchived?: boolean; includeUnenrolled?: boolean }
+): DemoSubjectBundle[] {
   const ts = `${referenceDate}T08:00:00.000Z`
+  const defaults = buildDefaultDemoSubjectEnrollments(referenceDate)
+  const enrollmentMap = subjectEnrollments ?? defaults
 
   // ── 1. Mathematics (9709) — Staged, A2 stage ─────────────────────────────
   const mathSubject: Subject = {
@@ -60,9 +119,11 @@ export function buildDemoCatalogue(referenceDate = dateInTimeZone(new Date(), DE
   }
   const mathPapers: SubjectPaper[] = [
     { id: 'demo-sp-9709-p1', subject_id: mathSubject.id, paper_number: 1, code_suffix: 'P1', name: 'Pure 1', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
+    { id: 'demo-sp-9709-p2', subject_id: mathSubject.id, paper_number: 2, code_suffix: 'P2', name: 'Pure 2', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
     { id: 'demo-sp-9709-p3', subject_id: mathSubject.id, paper_number: 3, code_suffix: 'P3', name: 'Pure 3', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
     { id: 'demo-sp-9709-p4', subject_id: mathSubject.id, paper_number: 4, code_suffix: 'P4', name: 'Mechanics', stage_behavior: 'route_dependent', default_stage: 'a2', created_at: ts },
     { id: 'demo-sp-9709-p5', subject_id: mathSubject.id, paper_number: 5, code_suffix: 'P5', name: 'Statistics 1', stage_behavior: 'route_dependent', default_stage: 'as', created_at: ts },
+    { id: 'demo-sp-9709-p6', subject_id: mathSubject.id, paper_number: 6, code_suffix: 'P6', name: 'Statistics 2', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
   ]
   const mathSelections: SubjectPaperSelection[] = [
     { id: 'demo-sel-9709-1', user_subject_id: mathEnrollment.id, stage: 'as', component_name: 'Pure 1', paper_number: 1, subject_paper_id: 'demo-sp-9709-p1', created_at: ts },
@@ -78,6 +139,8 @@ export function buildDemoCatalogue(referenceDate = dateInTimeZone(new Date(), DE
     { id: 'demo-ch-9709-5', subject_id: mathSubject.id, title: 'Differential Equations & Vectors', number: 5, component: 'Pure 3', description: null, is_global: true, is_active: true, stage: 'a2', created_at: ts },
     { id: 'demo-ch-9709-6', subject_id: mathSubject.id, title: 'Complex Numbers & Integration', number: 6, component: 'Pure 3', description: null, is_global: true, is_active: true, stage: 'a2', created_at: ts },
     { id: 'demo-ch-9709-7', subject_id: mathSubject.id, title: 'Kinematics & Newton’s Laws', number: 7, component: 'Mechanics', description: null, is_global: true, is_active: true, stage: 'route_dependent', created_at: ts },
+    { id: 'demo-ch-9709-8', subject_id: mathSubject.id, title: 'Logarithmic, Exponential & Trigonometry (P2)', number: 8, component: 'Pure 2', description: null, is_global: true, is_active: true, stage: 'route_dependent', created_at: ts },
+    { id: 'demo-ch-9709-9', subject_id: mathSubject.id, title: 'Poisson Distribution & Hypothesis Testing (S2)', number: 9, component: 'Statistics 2', description: null, is_global: true, is_active: true, stage: 'route_dependent', created_at: ts },
   ]
   const mathChapterPaperMap: Record<string, string[]> = {
     'demo-ch-9709-1': ['demo-sp-9709-p1'],
@@ -87,6 +150,8 @@ export function buildDemoCatalogue(referenceDate = dateInTimeZone(new Date(), DE
     'demo-ch-9709-5': ['demo-sp-9709-p3'],
     'demo-ch-9709-6': ['demo-sp-9709-p3'],
     'demo-ch-9709-7': ['demo-sp-9709-p4'],
+    'demo-ch-9709-8': ['demo-sp-9709-p2'],
+    'demo-ch-9709-9': ['demo-sp-9709-p6'],
   }
 
   // ── 2. Physics (9702) — Staged, AS stage (A2 locked) ─────────────────────
@@ -119,7 +184,9 @@ export function buildDemoCatalogue(referenceDate = dateInTimeZone(new Date(), DE
   const physicsPapers: SubjectPaper[] = [
     { id: 'demo-sp-9702-p1', subject_id: physicsSubject.id, paper_number: 1, code_suffix: 'P1', name: 'AS Multiple Choice', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
     { id: 'demo-sp-9702-p2', subject_id: physicsSubject.id, paper_number: 2, code_suffix: 'P2', name: 'AS Structured Questions', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
+    { id: 'demo-sp-9702-p3', subject_id: physicsSubject.id, paper_number: 3, code_suffix: 'P3', name: 'Advanced Practical Skills', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
     { id: 'demo-sp-9702-p4', subject_id: physicsSubject.id, paper_number: 4, code_suffix: 'P4', name: 'A2 Structured Questions', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
+    { id: 'demo-sp-9702-p5', subject_id: physicsSubject.id, paper_number: 5, code_suffix: 'P5', name: 'Planning, Analysis & Evaluation', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
   ]
   const physicsSelections: SubjectPaperSelection[] = [
     { id: 'demo-sel-9702-1', user_subject_id: physicsEnrollment.id, stage: 'as', component_name: 'AS Core', paper_number: 1, subject_paper_id: 'demo-sp-9702-p1', created_at: ts },
@@ -168,7 +235,9 @@ export function buildDemoCatalogue(referenceDate = dateInTimeZone(new Date(), DE
   const chemPapers: SubjectPaper[] = [
     { id: 'demo-sp-9701-p1', subject_id: chemSubject.id, paper_number: 1, code_suffix: 'P1', name: 'AS Multiple Choice', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
     { id: 'demo-sp-9701-p2', subject_id: chemSubject.id, paper_number: 2, code_suffix: 'P2', name: 'AS Structured Questions', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
+    { id: 'demo-sp-9701-p3', subject_id: chemSubject.id, paper_number: 3, code_suffix: 'P3', name: 'Advanced Practical Skills', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
     { id: 'demo-sp-9701-p4', subject_id: chemSubject.id, paper_number: 4, code_suffix: 'P4', name: 'A2 Structured Questions', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
+    { id: 'demo-sp-9701-p5', subject_id: chemSubject.id, paper_number: 5, code_suffix: 'P5', name: 'Planning, Analysis & Evaluation', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
   ]
   const chemSelections: SubjectPaperSelection[] = [
     { id: 'demo-sel-9701-1', user_subject_id: chemEnrollment.id, stage: 'as', component_name: 'AS Physical', paper_number: 1, subject_paper_id: 'demo-sp-9701-p1', created_at: ts },
@@ -188,14 +257,159 @@ export function buildDemoCatalogue(referenceDate = dateInTimeZone(new Date(), DE
     'demo-ch-9701-4': ['demo-sp-9701-p4'],
   }
 
+  // ── 4. Further Mathematics (9231) — Optional Demo Subject ────────────────
+  const fmSubject: Subject = {
+    id: 'demo-subj-9231',
+    name: 'Further Mathematics',
+    code: '9231',
+    color_hex: '#c084fc',
+    icon: 'Sigma',
+    is_global: true,
+    is_available: true,
+    created_by: null,
+    created_at: ts,
+  }
+  const fmEnrollment: UserSubject = {
+    id: 'demo-enr-9231',
+    user_id: DEMO_USER_ID,
+    subject_id: fmSubject.id,
+    exam_date: null,
+    target_grade: 'A',
+    priority: 4,
+    is_archived: false,
+    study_route: 'staged',
+    current_stage: 'as',
+    a2_unlocked_at: null,
+    a2_unlock_method: null,
+    created_at: ts,
+    updated_at: ts,
+  }
+  const fmPapers: SubjectPaper[] = [
+    { id: 'demo-sp-9231-p1', subject_id: fmSubject.id, paper_number: 1, code_suffix: 'P1', name: 'Further Pure 1', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
+    { id: 'demo-sp-9231-p2', subject_id: fmSubject.id, paper_number: 2, code_suffix: 'P2', name: 'Further Pure 2', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
+    { id: 'demo-sp-9231-p3', subject_id: fmSubject.id, paper_number: 3, code_suffix: 'P3', name: 'Further Mechanics', stage_behavior: 'route_dependent', default_stage: 'as', created_at: ts },
+    { id: 'demo-sp-9231-p4', subject_id: fmSubject.id, paper_number: 4, code_suffix: 'P4', name: 'Further Probability & Statistics', stage_behavior: 'route_dependent', default_stage: 'a2', created_at: ts },
+  ]
+  const fmSelections: SubjectPaperSelection[] = [
+    { id: 'demo-sel-9231-1', user_subject_id: fmEnrollment.id, stage: 'as', component_name: 'Further Pure 1', paper_number: 1, subject_paper_id: 'demo-sp-9231-p1', created_at: ts },
+    { id: 'demo-sel-9231-2', user_subject_id: fmEnrollment.id, stage: 'as', component_name: 'Further Mechanics', paper_number: 3, subject_paper_id: 'demo-sp-9231-p3', created_at: ts },
+    { id: 'demo-sel-9231-3', user_subject_id: fmEnrollment.id, stage: 'a2', component_name: 'Further Pure 2', paper_number: 2, subject_paper_id: 'demo-sp-9231-p2', created_at: ts },
+    { id: 'demo-sel-9231-4', user_subject_id: fmEnrollment.id, stage: 'a2', component_name: 'Further Probability & Statistics', paper_number: 4, subject_paper_id: 'demo-sp-9231-p4', created_at: ts },
+  ]
+  const fmChapters: Chapter[] = [
+    { id: 'demo-ch-9231-1', subject_id: fmSubject.id, title: 'Roots of Polynomials & Rational Functions', number: 1, component: 'Further Pure 1', description: null, is_global: true, is_active: true, stage: 'as', created_at: ts },
+    { id: 'demo-ch-9231-2', subject_id: fmSubject.id, title: 'Momentum, Impulse & Circular Motion', number: 2, component: 'Further Mechanics', description: null, is_global: true, is_active: true, stage: 'route_dependent', created_at: ts },
+    { id: 'demo-ch-9231-3', subject_id: fmSubject.id, title: 'Hyperbolic Functions & Second-Order ODEs', number: 3, component: 'Further Pure 2', description: null, is_global: true, is_active: true, stage: 'a2', created_at: ts },
+    { id: 'demo-ch-9231-4', subject_id: fmSubject.id, title: 'Continuous Random Variables & Chi-Squared Tests', number: 4, component: 'Further Probability & Statistics', description: null, is_global: true, is_active: true, stage: 'route_dependent', created_at: ts },
+  ]
+  const fmChapterPaperMap: Record<string, string[]> = {
+    'demo-ch-9231-1': ['demo-sp-9231-p1'],
+    'demo-ch-9231-2': ['demo-sp-9231-p3'],
+    'demo-ch-9231-3': ['demo-sp-9231-p2'],
+    'demo-ch-9231-4': ['demo-sp-9231-p4'],
+  }
+
+  // ── 5. Computer Science (9618) — Optional Demo Subject ───────────────────
+  const csSubject: Subject = {
+    id: 'demo-subj-9618',
+    name: 'Computer Science',
+    code: '9618',
+    color_hex: '#f472b6',
+    icon: 'Cpu',
+    is_global: true,
+    is_available: true,
+    created_by: null,
+    created_at: ts,
+  }
+  const csEnrollment: UserSubject = {
+    id: 'demo-enr-9618',
+    user_id: DEMO_USER_ID,
+    subject_id: csSubject.id,
+    exam_date: null,
+    target_grade: 'A',
+    priority: 5,
+    is_archived: false,
+    study_route: 'staged',
+    current_stage: 'as',
+    a2_unlocked_at: null,
+    a2_unlock_method: null,
+    created_at: ts,
+    updated_at: ts,
+  }
+  const csPapers: SubjectPaper[] = [
+    { id: 'demo-sp-9618-p1', subject_id: csSubject.id, paper_number: 1, code_suffix: 'P1', name: 'Theory Fundamentals', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
+    { id: 'demo-sp-9618-p2', subject_id: csSubject.id, paper_number: 2, code_suffix: 'P2', name: 'Fundamental Problem-solving & Programming', stage_behavior: 'fixed_as', default_stage: 'as', created_at: ts },
+    { id: 'demo-sp-9618-p3', subject_id: csSubject.id, paper_number: 3, code_suffix: 'P3', name: 'Advanced Theory', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
+    { id: 'demo-sp-9618-p4', subject_id: csSubject.id, paper_number: 4, code_suffix: 'P4', name: 'Further Problem-solving & Programming', stage_behavior: 'fixed_a2', default_stage: 'a2', created_at: ts },
+  ]
+  const csSelections: SubjectPaperSelection[] = [
+    { id: 'demo-sel-9618-1', user_subject_id: csEnrollment.id, stage: 'as', component_name: 'Theory Fundamentals', paper_number: 1, subject_paper_id: 'demo-sp-9618-p1', created_at: ts },
+    { id: 'demo-sel-9618-2', user_subject_id: csEnrollment.id, stage: 'as', component_name: 'Fundamental Problem-solving & Programming Skills', paper_number: 2, subject_paper_id: 'demo-sp-9618-p2', created_at: ts },
+    { id: 'demo-sel-9618-3', user_subject_id: csEnrollment.id, stage: 'a2', component_name: 'Advanced Theory', paper_number: 3, subject_paper_id: 'demo-sp-9618-p3', created_at: ts },
+    { id: 'demo-sel-9618-4', user_subject_id: csEnrollment.id, stage: 'a2', component_name: 'Practical', paper_number: 4, subject_paper_id: 'demo-sp-9618-p4', created_at: ts },
+  ]
+  const csChapters: Chapter[] = [
+    { id: 'demo-ch-9618-1', subject_id: csSubject.id, title: 'Information Representation & Networking', number: 1, component: 'Theory Fundamentals', description: null, is_global: true, is_active: true, stage: 'as', created_at: ts },
+    { id: 'demo-ch-9618-2', subject_id: csSubject.id, title: 'Algorithm Design & Structured Programming', number: 9, component: 'Fundamental Problem-solving & Programming', description: null, is_global: true, is_active: true, stage: 'as', created_at: ts },
+    { id: 'demo-ch-9618-3', subject_id: csSubject.id, title: 'Computational Thinking & Recursion', number: 19, component: 'Further Problem-solving & Programming', description: null, is_global: true, is_active: true, stage: 'a2', created_at: ts },
+    { id: 'demo-ch-9618-4', subject_id: csSubject.id, title: 'Further Programming Paradigms', number: 20, component: 'Further Problem-solving & Programming', description: null, is_global: true, is_active: true, stage: 'a2', created_at: ts },
+  ]
+  const csChapterPaperMap: Record<string, string[]> = {
+    'demo-ch-9618-1': ['demo-sp-9618-p1'],
+    'demo-ch-9618-2': ['demo-sp-9618-p2'],
+    'demo-ch-9618-3': ['demo-sp-9618-p3', 'demo-sp-9618-p4'],
+    'demo-ch-9618-4': ['demo-sp-9618-p4'],
+  }
+
+  const resolveSelections = (
+    enrollmentId: string,
+    subjectPapers: SubjectPaper[],
+    rawSelections: PaperSelectionInput[],
+    fallbackSelections: SubjectPaperSelection[]
+  ): SubjectPaperSelection[] => {
+    if (!rawSelections || rawSelections.length === 0) return fallbackSelections
+    return rawSelections.map((sel, idx) => {
+      const sp = subjectPapers.find(
+        (p) =>
+          (sel.paper_number != null && p.paper_number === sel.paper_number) ||
+          p.name.toLowerCase().startsWith(sel.component_name.toLowerCase()) ||
+          sel.component_name.toLowerCase().startsWith(p.name.toLowerCase())
+      )
+      return {
+        id: `demo-sel-${enrollmentId}-${idx + 1}`,
+        user_subject_id: enrollmentId,
+        stage: sel.stage,
+        component_name: sel.component_name,
+        paper_number: sel.paper_number ?? sp?.paper_number ?? null,
+        subject_paper_id: sp?.id ?? null,
+        created_at: ts,
+      }
+    })
+  }
+
   const makeBundle = (
     subject: Subject,
-    enrollment: UserSubject,
+    baseEnrollment: UserSubject,
     subjectPapers: SubjectPaper[],
-    paperSelections: SubjectPaperSelection[],
+    baseSelections: SubjectPaperSelection[],
     chapters: Chapter[],
     chapterPaperMap: Record<string, string[]>
   ): DemoSubjectBundle => {
+    const override = enrollmentMap[subject.id]
+    const enrollment: UserSubject = override
+      ? {
+          ...baseEnrollment,
+          is_archived: override.is_archived,
+          study_route: override.study_route,
+          current_stage: override.current_stage,
+          a2_unlocked_at: override.a2_unlocked_at,
+          a2_unlock_method: override.a2_unlock_method,
+          exam_date: override.exam_date,
+        }
+      : baseEnrollment
+    const paperSelections = override
+      ? resolveSelections(enrollment.id, subjectPapers, override.paper_selections, baseSelections)
+      : baseSelections
     const routeContext: PracticeRouteContext = {
       enrollment: {
         id: enrollment.id,
@@ -246,11 +460,37 @@ export function buildDemoCatalogue(referenceDate = dateInTimeZone(new Date(), DE
     }
   }
 
-  return [
-    makeBundle(mathSubject, mathEnrollment, mathPapers, mathSelections, mathChapters, mathChapterPaperMap),
-    makeBundle(physicsSubject, physicsEnrollment, physicsPapers, physicsSelections, physicsChapters, physicsChapterPaperMap),
-    makeBundle(chemSubject, chemEnrollment, chemPapers, chemSelections, chemChapters, chemChapterPaperMap),
+  const allDefinitions: Array<{
+    subject: Subject
+    baseEnrollment: UserSubject
+    subjectPapers: SubjectPaper[]
+    baseSelections: SubjectPaperSelection[]
+    chapters: Chapter[]
+    chapterPaperMap: Record<string, string[]>
+  }> = [
+    { subject: mathSubject, baseEnrollment: mathEnrollment, subjectPapers: mathPapers, baseSelections: mathSelections, chapters: mathChapters, chapterPaperMap: mathChapterPaperMap },
+    { subject: physicsSubject, baseEnrollment: physicsEnrollment, subjectPapers: physicsPapers, baseSelections: physicsSelections, chapters: physicsChapters, chapterPaperMap: physicsChapterPaperMap },
+    { subject: chemSubject, baseEnrollment: chemEnrollment, subjectPapers: chemPapers, baseSelections: chemSelections, chapters: chemChapters, chapterPaperMap: chemChapterPaperMap },
+    { subject: fmSubject, baseEnrollment: fmEnrollment, subjectPapers: fmPapers, baseSelections: fmSelections, chapters: fmChapters, chapterPaperMap: fmChapterPaperMap },
+    { subject: csSubject, baseEnrollment: csEnrollment, subjectPapers: csPapers, baseSelections: csSelections, chapters: csChapters, chapterPaperMap: csChapterPaperMap },
   ]
+
+  const bundles: DemoSubjectBundle[] = []
+  for (const def of allDefinitions) {
+    const enrolled = Boolean(enrollmentMap[def.subject.id])
+    if (!enrolled && !options?.includeUnenrolled) continue
+    const bundle = makeBundle(
+      def.subject,
+      def.baseEnrollment,
+      def.subjectPapers,
+      def.baseSelections,
+      def.chapters,
+      def.chapterPaperMap
+    )
+    if (enrolled && bundle.enrollment.is_archived && !options?.includeArchived) continue
+    bundles.push(bundle)
+  }
+  return bundles
 }
 
 export function createDemoSeedState(referenceDate = dateInTimeZone(new Date(), DEMO_TIMEZONE)): DemoState {
@@ -621,6 +861,8 @@ export function createDemoSeedState(referenceDate = dateInTimeZone(new Date(), D
       'demo-subj-9702': 'A',
       'demo-subj-9701': 'A',
     },
+    subjectEnrollments: buildDefaultDemoSubjectEnrollments(referenceDate),
+    stageResults: [],
     tourDismissed: false,
     tourStep: 0,
   }

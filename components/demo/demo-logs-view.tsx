@@ -37,6 +37,7 @@ export function DemoLogsView() {
   const {
     state,
     logFullPaper,
+    updateFullPaper,
     logQuestionPractice,
     updateQuestionPractice,
     updatePaperQuestions,
@@ -51,6 +52,7 @@ export function DemoLogsView() {
   const practiceTriggerRef = useRef<HTMLButtonElement>(null)
 
   const [paperModalOpen, setPaperModalOpen] = useState(false)
+  const [editingPaper, setEditingPaper] = useState<PaperWithSubject | null>(null)
   const [practiceModalOpen, setPracticeModalOpen] = useState(false)
   const [editingSession, setEditingSession] = useState<PracticeSessionRead | null>(null)
   const [breakdownPaper, setBreakdownPaper] = useState<PaperWithSubject | null>(null)
@@ -59,11 +61,15 @@ export function DemoLogsView() {
   const [actionNotice, setActionNotice] = useState<string | null>(null)
   const breakdownKeyRef = useRef(1)
 
-  const { papers, paperQuestions, sessions, formSubjects, userSubjects, catalogue } =
+  const { papers, paperQuestions, sessions, formSubjects, userSubjects, catalogue, allCatalogue } =
     buildDemoLogsData(state, selectedSubjectId)
   const demoPaperCatalogue = useMemo(
-    () => buildDemoPaperModalCatalogue(buildDemoCatalogue(state.seedDate)),
-    [state.seedDate]
+    () =>
+      buildDemoPaperModalCatalogue(
+        buildDemoCatalogue(state.seedDate, state.subjectEnrollments),
+        state.paperQuestions
+      ),
+    [state.seedDate, state.subjectEnrollments, state.paperQuestions]
   )
 
   const breakdownBundle = breakdownPaper
@@ -80,6 +86,12 @@ export function DemoLogsView() {
       : []
 
   const openFullPaperModal = () => {
+    setEditingPaper(null)
+    setPaperModalOpen(true)
+  }
+
+  const openEditFullPaperModal = (paper: PaperWithSubject) => {
+    setEditingPaper(paper)
     setPaperModalOpen(true)
   }
 
@@ -331,6 +343,30 @@ export function DemoLogsView() {
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {(() => {
+                      const subjectActive = catalogue.some((b) => b.subject.id === paper.subject_id)
+                      const canEditPaper = paper.paper_number !== null && subjectActive
+                      return (
+                        <button
+                          type="button"
+                          className="btn btn-ghost touch-target-btn"
+                          aria-label={`Edit paper ${paper.paper_code}`}
+                          disabled={!canEditPaper}
+                          title={
+                            paper.paper_number === null
+                              ? 'Legacy papers without paper identity cannot be edited'
+                              : !subjectActive
+                                ? 'Restore this subject to edit its paper'
+                                : 'Edit full paper'
+                          }
+                          onClick={() => openEditFullPaperModal(paper)}
+                          style={{ minHeight: 44, fontSize: '0.8rem', gap: 6, opacity: canEditPaper ? 1 : 0.45 }}
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                      )
+                    })()}
                     <button
                       type="button"
                       className="btn btn-ghost touch-target-btn"
@@ -364,7 +400,13 @@ export function DemoLogsView() {
             </div>
           ) : (
             sessions.map((session) => {
-              const subj = formSubjects.find((s) => s.id === session.subject_id)
+              const bundle = allCatalogue.find((b) => b.subject.id === session.subject_id)
+              const subjName = bundle?.subject.name ?? 'Subject'
+              const isHistorical = session.route_status === 'historical'
+              const isPartial =
+                !isHistorical &&
+                session.eligible_for_readiness &&
+                session.eligible_score_max < session.total_score_max
               return (
                 <article
                   key={session.id}
@@ -384,8 +426,38 @@ export function DemoLogsView() {
                         {session.title || 'Question practice'}
                       </strong>
                       <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {subj?.name ?? 'Subject'} · {session.stage.toUpperCase()}
+                        {subjName} · {session.stage.toUpperCase()}
                       </span>
+                      {isHistorical && (
+                        <span
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 600,
+                            padding: '2px 8px',
+                            borderRadius: 'var(--radius-full)',
+                            background: 'var(--bg-elevated)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          Historical · off-route
+                        </span>
+                      )}
+                      {isPartial && (
+                        <span
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 600,
+                            padding: '2px 8px',
+                            borderRadius: 'var(--radius-full)',
+                            background: 'var(--bg-elevated)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          Partial eligibility ({session.eligible_score_raw}/{session.eligible_score_max} marks)
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                       {formatDateOnly(session.session_date, { day: 'numeric', month: 'short', year: 'numeric' })} ·{' '}
@@ -422,51 +494,89 @@ export function DemoLogsView() {
         </section>
       )}
 
-      {/* Full Paper Modal (reuses signed-in LogPaperModal with explicit demo adapter) */}
-      {paperModalOpen && (
-        <LogPaperModal
-          timeZone={state.profile.timezone}
-          preferredSubjectId={selectedSubjectId}
-          demoMode
-          demoCatalogue={demoPaperCatalogue}
-          onSubmitDemo={(input) => {
-            const bundle = catalogue.find((b) => b.subject.id === input.subjectId)
-            const scoreRaw = input.questions.reduce((sum, q) => sum + q.marksObtained, 0)
-            const scoreMax = input.questions.reduce((sum, q) => sum + q.marksAvailable, 0)
-            const paperCode = buildDemoPaperCode(
-              bundle?.subject.code,
-              input.paperNumber,
-              input.variant,
-              input.year,
-              input.session
-            )
-            const outcome = logFullPaper({
-              subjectId: input.subjectId,
-              stage: input.stage,
-              subjectPaperId: input.subjectPaperId ?? null,
-              paperNumber: input.paperNumber,
-              variant: input.variant,
-              paperCode,
-              year: input.year,
-              session: input.session,
-              attemptedAt: input.attemptedAt,
-              scoreRaw,
-              scoreMax,
-              timeTakenMins: input.timeTakenMins ?? null,
-              notes: input.notes ?? null,
-              questions: input.questions,
-            })
-            if (outcome.error) return { error: outcome.error }
-            return {}
-          }}
-          onClose={() => setPaperModalOpen(false)}
-          onSuccess={() => {
-            setPaperModalOpen(false)
-            setAttemptType('full_paper')
-            setActionNotice('Full paper logged to demo session (+25 XP). Analytics updated.')
-          }}
-        />
-      )}
+      {/* Full Paper Create / Edit Modal (reuses signed-in LogPaperModal with explicit demo adapter) */}
+      {paperModalOpen && (() => {
+        const parsedEditingPaper = editingPaper && editingPaper.paper_number !== null
+          ? (() => {
+              const encoded = editingPaper.paper_number >= 11 && editingPaper.paper_number <= 99
+              const paperNumber = encoded ? Math.floor(editingPaper.paper_number / 10) : editingPaper.paper_number
+              const codeSeg = editingPaper.paper_code.split('/')[1]
+              const variantFromCode = codeSeg && /^\d{2}$/.test(codeSeg) ? Number(codeSeg[1]) : 1
+              const variant = encoded ? editingPaper.paper_number % 10 : variantFromCode
+              return {
+                subjectId: editingPaper.subject_id,
+                subjectPaperId: editingPaper.subject_paper_id ?? undefined,
+                year: editingPaper.year,
+                session: editingPaper.session,
+                paperNumber,
+                variant,
+                stage: (editingPaper.stage ?? 'as') as 'as' | 'a2',
+                attemptedAt: editingPaper.attempted_at,
+                timeTakenMins: editingPaper.time_taken_mins ?? undefined,
+                notes: editingPaper.notes ?? undefined,
+              }
+            })()
+          : undefined
+
+        return (
+          <LogPaperModal
+            timeZone={state.profile.timezone}
+            preferredSubjectId={selectedSubjectId}
+            existingPaperId={editingPaper?.id}
+            existingPaper={parsedEditingPaper}
+            demoMode
+            demoCatalogue={demoPaperCatalogue}
+            onSubmitDemo={(input) => {
+              const bundle = catalogue.find((b) => b.subject.id === input.subjectId)
+              const scoreRaw = input.questions.reduce((sum, q) => sum + q.marksObtained, 0)
+              const scoreMax = input.questions.reduce((sum, q) => sum + q.marksAvailable, 0)
+              const paperCode = buildDemoPaperCode(
+                bundle?.subject.code,
+                input.paperNumber,
+                input.variant,
+                input.year,
+                input.session
+              )
+              const payload = {
+                subjectId: input.subjectId,
+                stage: input.stage,
+                subjectPaperId: input.subjectPaperId ?? null,
+                paperNumber: input.paperNumber,
+                variant: input.variant,
+                paperCode,
+                year: input.year,
+                session: input.session,
+                attemptedAt: input.attemptedAt,
+                scoreRaw,
+                scoreMax,
+                timeTakenMins: input.timeTakenMins ?? null,
+                notes: input.notes ?? null,
+                questions: input.questions,
+              }
+              const outcome = editingPaper
+                ? updateFullPaper(editingPaper.id, payload)
+                : logFullPaper(payload)
+              if (outcome.error) return { error: outcome.error }
+              return {}
+            }}
+            onClose={() => {
+              setPaperModalOpen(false)
+              setEditingPaper(null)
+            }}
+            onSuccess={() => {
+              const wasEdit = Boolean(editingPaper)
+              setPaperModalOpen(false)
+              setEditingPaper(null)
+              setAttemptType('full_paper')
+              setActionNotice(
+                wasEdit
+                  ? 'Full paper updated in demo session. Analytics recomputed.'
+                  : 'Full paper logged to demo session (+25 XP). Analytics updated.'
+              )
+            }}
+          />
+        )
+      })()}
 
       {/* Multi-Question Create / Edit Modal (reuses signed-in LogQuestionsModal) */}
       {practiceModalOpen && (

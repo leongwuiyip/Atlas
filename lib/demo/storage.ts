@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import { matchSavedCombination } from '@/components/subjects/paper-selection-panel'
 import { computeLevel, computeLevelTitle } from '@/lib/xp'
-import { createDemoSeedState } from './seed'
-import { DEMO_SCHEMA_VERSION, type DemoState, type DemoStorageStatus } from './types'
+import { buildDefaultDemoSubjectEnrollments, buildDemoCatalogue, createDemoSeedState } from './seed'
+import { DEMO_SCHEMA_VERSION, type DemoState, type DemoStorageStatus, type DemoSubjectEnrollmentState } from './types'
 
 export const DEMO_STORAGE_KEY = 'atlas_demo_state_v1'
 export const MAX_SAVED_STATE_BYTES = 512_000
@@ -152,8 +153,44 @@ const PracticeSessionSchema = z.object({
   route_status: z.enum(['current', 'historical']),
 })
 
+const SubjectEnrollmentSchema = z.object({
+  is_archived: z.boolean(),
+  study_route: z.enum(['as_only', 'staged', 'full_level']),
+  current_stage: z.enum(['as', 'a2', 'full']),
+  a2_unlocked_at: z.string().max(100).nullable(),
+  a2_unlock_method: z.enum(['normal_transition', 'manual']).nullable(),
+  exam_date: isoDateSchema.nullable(),
+  paper_selections: z
+    .array(
+      z.object({
+        component_name: nonEmptyShortStr,
+        paper_number: z.number().int().min(1).max(9).nullable().optional(),
+        stage: z.enum(['as', 'a2']),
+      })
+    )
+    .max(10),
+})
+
+const StageResultSchema = z
+  .object({
+    id: nonEmptyShortStr,
+    user_subject_id: nonEmptyShortStr,
+    stage: z.enum(['as', 'a2']),
+    result_type: z.enum(['expected', 'forecast', 'actual']),
+    score_obtained: z.number().int().min(0).max(10000),
+    score_maximum: z.number().int().min(1).max(10000),
+    exam_series: z.enum(['feb_mar', 'may_jun', 'oct_nov']),
+    exam_year: z.number().int().min(1990).max(2100),
+    carry_forward: z.boolean(),
+    created_at: z.string().min(1).max(100),
+    updated_at: z.string().min(1).max(100),
+  })
+  .refine((r) => r.score_obtained <= r.score_maximum && (!r.carry_forward || r.result_type === 'actual'), {
+    message: 'Invalid stage result bounds or carry-forward configuration',
+  })
+
 const DemoStateSchema = z.object({
-  schemaVersion: z.union([z.literal(1), z.literal(DEMO_SCHEMA_VERSION)]),
+  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(DEMO_SCHEMA_VERSION)]),
   seedDate: isoDateSchema,
   profile: z.object({
     username: nonEmptyShortStr,
@@ -184,6 +221,8 @@ const DemoStateSchema = z.object({
   paperQuestions: z.array(PaperQuestionSchema).max(500),
   practiceSessions: z.array(PracticeSessionSchema).max(100),
   targetGrades: z.record(nonEmptyShortStr, z.enum(['A*', 'A', 'B', 'C', 'D', 'E'])).optional(),
+  subjectEnrollments: z.record(nonEmptyShortStr, SubjectEnrollmentSchema).optional(),
+  stageResults: z.array(StageResultSchema).max(50).optional(),
   tourDismissed: z.boolean(),
   tourStep: z.number().int().min(0).max(2),
 })
@@ -210,12 +249,117 @@ export function parseDemoState(raw: string): DemoState | null {
       'demo-subj-9702': 'A' as const,
       'demo-subj-9701': 'A' as const,
     }
+    const subjectEnrollments =
+      data.subjectEnrollments ?? buildDefaultDemoSubjectEnrollments(data.seedDate)
+    const targetGrades = data.targetGrades
+      ? { ...defaultTargetGrades, ...data.targetGrades }
+      : defaultTargetGrades
+    const stageResults = data.stageResults ?? []
+
+    const canonicalBundles = buildDemoCatalogue(data.seedDate, undefined, {
+      includeArchived: true,
+      includeUnenrolled: true,
+    })
+    const bundleBySubjectId = new Map(canonicalBundles.map((b) => [b.subject.id, b]))
+    const subjectIdByEnrollmentId = new Map(canonicalBundles.map((b) => [b.enrollment.id, b.subject.id]))
+    const paperIdsBySubjectId = new Map(
+      canonicalBundles.map((b) => [b.subject.id, new Set(b.subjectPapers.map((p) => p.id))])
+    )
+    const paperNumsBySubjectId = new Map(
+      canonicalBundles.map((b) => [b.subject.id, new Set(b.subjectPapers.map((p) => p.paper_number))])
+    )
+    const chapterIdsBySubjectId = new Map(
+      canonicalBundles.map((b) => [b.subject.id, new Set(b.chapters.map((c) => c.id))])
+    )
+    const allValidChapterIds = new Set(canonicalBundles.flatMap((b) => b.chapters.map((c) => c.id)))
+
+    // 1. Validate subjectEnrollments keys, route/stage/unlock coherence, and paper combinations
+    let activeCount = 0
+    for (const [subjectId, enr] of Object.entries(subjectEnrollments) as Array<[string, DemoSubjectEnrollmentState]>) {
+      const bundle = bundleBySubjectId.get(subjectId)
+      if (!bundle) return null
+      if (!enr.is_archived) activeCount += 1
+
+      if (enr.study_route === 'as_only') {
+        if (enr.current_stage !== 'as' || enr.a2_unlocked_at !== null || enr.a2_unlock_method !== null) {
+          return null
+        }
+        if (enr.paper_selections.some((s) => s.stage === 'a2')) return null
+      } else if (enr.study_route === 'full_level') {
+        if (enr.current_stage !== 'full') return null
+      } else {
+        if (enr.current_stage !== 'as' && enr.current_stage !== 'a2') return null
+        if (enr.current_stage === 'as' && (enr.a2_unlocked_at !== null || enr.a2_unlock_method !== null)) {
+          return null
+        }
+        if (enr.current_stage === 'a2' && (!enr.a2_unlocked_at || !enr.a2_unlock_method)) {
+          return null
+        }
+      }
+
+      const validPaperNums = paperNumsBySubjectId.get(subjectId)!
+      if (enr.paper_selections.some((s) => s.paper_number != null && !validPaperNums.has(s.paper_number))) {
+        return null
+      }
+      if (!matchSavedCombination(bundle.subject.code, enr.study_route, enr.paper_selections)) {
+        return null
+      }
+    }
+    if (activeCount < 1 || activeCount > 5) {
+      return null
+    }
+
+    // 2. Validate targetGrades & chapterProgress keys
+    for (const subjectId of Object.keys(targetGrades)) {
+      if (!bundleBySubjectId.has(subjectId)) return null
+    }
+    for (const chapterId of Object.keys(data.chapterProgress)) {
+      if (!allValidChapterIds.has(chapterId)) return null
+    }
+
+    // 3. Validate stageResults ownership & stage coherence
+    for (const sr of stageResults) {
+      const subjectId = subjectIdByEnrollmentId.get(sr.user_subject_id)
+      if (!subjectId || !subjectEnrollments[subjectId]) return null
+      if (sr.stage === 'a2' && subjectEnrollments[subjectId].current_stage === 'as') return null
+    }
+
+    // 4. Validate papers, paperQuestions, and practiceSessions subject/paper/chapter references
+    const paperById = new Map<string, (typeof data.papers)[number]>()
+    for (const p of data.papers) {
+      if (!bundleBySubjectId.has(p.subject_id)) return null
+      if (p.subject_paper_id && !paperIdsBySubjectId.get(p.subject_id)!.has(p.subject_paper_id)) {
+        return null
+      }
+      paperById.set(p.id, p)
+    }
+
+    for (const q of data.paperQuestions) {
+      const parent = paperById.get(q.paper_id)
+      if (!parent || parent.subject_id !== q.subject_id) return null
+      const validCh = chapterIdsBySubjectId.get(q.subject_id)!
+      if (q.chapter_id !== null && !validCh.has(q.chapter_id)) return null
+      if (q.chapter_ids.some((cid) => !validCh.has(cid))) return null
+    }
+
+    for (const s of data.practiceSessions) {
+      if (!bundleBySubjectId.has(s.subject_id)) return null
+      const validPapers = paperIdsBySubjectId.get(s.subject_id)!
+      const validCh = chapterIdsBySubjectId.get(s.subject_id)!
+      if (s.subject_paper_id && !validPapers.has(s.subject_paper_id)) return null
+      for (const item of s.items) {
+        if (item.session_id !== s.id) return null
+        if (item.subject_paper_id && !validPapers.has(item.subject_paper_id)) return null
+        if (item.chapter_ids.some((cid) => !validCh.has(cid))) return null
+      }
+    }
+
     return {
       ...data,
       schemaVersion: DEMO_SCHEMA_VERSION,
-      targetGrades: data.targetGrades
-        ? { ...defaultTargetGrades, ...data.targetGrades }
-        : defaultTargetGrades,
+      targetGrades,
+      subjectEnrollments,
+      stageResults,
       profile: {
         ...data.profile,
         current_level: normalizedLevel,
