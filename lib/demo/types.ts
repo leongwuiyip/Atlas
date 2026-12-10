@@ -6,6 +6,7 @@ import type {
   Subject,
   SubjectPaper,
   SubjectPaperSelection,
+  TargetGrade,
   UserSubject,
 } from '@/types'
 import type { PaperQuestionEvidence } from '@/lib/practice-analytics'
@@ -15,7 +16,7 @@ import type {
   PracticeSessionRead,
 } from '@/types/practice-sessions'
 
-export const DEMO_SCHEMA_VERSION = 1
+export const DEMO_SCHEMA_VERSION = 2
 
 export interface DemoProfile {
   username: string
@@ -37,6 +38,7 @@ export interface DemoStreak {
 export interface DemoPaperQuestion extends PaperQuestionEvidence {
   paper_id: string
   subject_id: string
+  question_number?: string | null
 }
 
 export interface DemoChapterProgress {
@@ -56,6 +58,7 @@ export interface DemoState {
   papers: PaperWithSubject[]
   paperQuestions: DemoPaperQuestion[]
   practiceSessions: PracticeSessionRead[]
+  targetGrades: Record<string, TargetGrade>
   tourDismissed: boolean
   tourStep: number
 }

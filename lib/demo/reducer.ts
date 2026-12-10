@@ -5,12 +5,21 @@ import {
   applyMissionUndo,
 } from '@/lib/dashboard-state'
 import { isMissionUndoAvailable } from '@/lib/mission-undo'
-import { withPracticeEligibility } from '@/lib/practice-analytics'
+import { eligiblePracticeChapterIds, withPracticeEligibility } from '@/lib/practice-analytics'
 import { computeLevel, computeLevelTitle } from '@/lib/xp'
-import type { PaperWithSubject } from '@/types'
+import type { PaperWithSubject, TargetGrade } from '@/types'
 import type { NotesStatus, PaperSession, PaperStage, ReplaceMissionResult, UndoMissionResult } from '@/types/database'
-import type { PracticeCreateInput, PracticeSessionRead } from '@/types/practice-sessions'
+import type { PracticeCreateInput, PracticeSessionRead, PracticeUpdateInput } from '@/types/practice-sessions'
 import { buildDemoCatalogue, DEMO_USER_ID } from './seed'
+import {
+  DEMO_PAPER_VARIANTS,
+  getDemoEligiblePapersForStage,
+  getDemoOpenStages,
+  resolveDemoPaperBreakdownEligibility,
+  validateDemoPaperCode,
+  type DemoPaperVariant,
+} from './selectors'
+import { validateDemoStateForPersistence } from './storage'
 import type { DemoPaperQuestion, DemoState } from './types'
 
 export interface DemoFullPaperInput {
@@ -18,6 +27,7 @@ export interface DemoFullPaperInput {
   stage: PaperStage
   subjectPaperId: string | null
   paperNumber: number | null
+  variant?: number
   paperCode: string
   year: number
   session: PaperSession
@@ -281,6 +291,113 @@ export function demoLogFullPaper(
     return { nextState: state, error: 'Obtained marks must be between 0 and maximum marks.' }
   }
 
+  const openStages = getDemoOpenStages(bundle)
+  if (!openStages.includes(input.stage)) {
+    return {
+      nextState: state,
+      error: `${input.stage.toUpperCase()} stage is not unlocked for ${bundle.subject.name} in this demo.`,
+    }
+  }
+
+  const eligiblePapers = getDemoEligiblePapersForStage(bundle, input.stage)
+  const resolvedPaper = input.subjectPaperId
+    ? eligiblePapers.find((p) => p.id === input.subjectPaperId)
+    : undefined
+  if (!resolvedPaper) {
+    return {
+      nextState: state,
+      error: `Selected paper is not valid for ${bundle.subject.name} (${input.stage.toUpperCase()}) on the demo route.`,
+    }
+  }
+
+  if (!Number.isInteger(input.year) || input.year < 1990 || input.year > 2100) {
+    return { nextState: state, error: 'Year must be between 1990 and 2100.' }
+  }
+
+  if (
+    input.variant !== undefined &&
+    (!Number.isInteger(input.variant) || !DEMO_PAPER_VARIANTS.includes(input.variant as DemoPaperVariant))
+  ) {
+    return { nextState: state, error: 'Paper variant must be 1, 2, or 3.' }
+  }
+
+  const codeValidation = validateDemoPaperCode({
+    paperCode: input.paperCode,
+    subjectCode: bundle.subject.code,
+    paperNumber: resolvedPaper.paper_number,
+    variant: input.variant,
+    year: input.year,
+    session: input.session,
+  })
+  if (!codeValidation.ok) {
+    return { nextState: state, error: codeValidation.error }
+  }
+
+  const expectedEncodedNumber = resolvedPaper.paper_number * 10 + codeValidation.variant
+  if (
+    input.paperNumber !== null &&
+    input.paperNumber !== resolvedPaper.paper_number &&
+    input.paperNumber !== expectedEncodedNumber
+  ) {
+    return {
+      nextState: state,
+      error: `Paper number does not match ${resolvedPaper.name} (Paper ${resolvedPaper.paper_number}, Variant ${codeValidation.variant}).`,
+    }
+  }
+
+  if (input.questions.length > 0) {
+    const eligibleIds = new Set(
+      eligiblePracticeChapterIds(bundle.routeContext, input.stage, resolvedPaper.id)
+    )
+    let sumObtained = 0
+    let sumAvailable = 0
+
+    for (let i = 0; i < input.questions.length; i += 1) {
+      const q = input.questions[i]
+      if (!q.questionNumber || !q.questionNumber.trim()) {
+        return { nextState: state, error: `Q${i + 1}: question number is required.` }
+      }
+      if (q.questionNumber.trim().length > 40) {
+        return { nextState: state, error: `Q${i + 1}: question number must be 40 characters or fewer.` }
+      }
+      if (!Number.isFinite(q.marksAvailable) || q.marksAvailable <= 0) {
+        return { nextState: state, error: `Q${i + 1}: max marks must be greater than 0.` }
+      }
+      if (!Number.isFinite(q.marksObtained) || q.marksObtained < 0 || q.marksObtained > q.marksAvailable) {
+        return { nextState: state, error: `Q${i + 1}: marks obtained must be between 0 and max marks.` }
+      }
+      if (q.chapterId !== null && !eligibleIds.has(q.chapterId)) {
+        return {
+          nextState: state,
+          error: 'Selected chapter is not eligible for this paper and stage.',
+        }
+      }
+      sumObtained += q.marksObtained
+      sumAvailable += q.marksAvailable
+    }
+
+    if (sumAvailable > input.scoreMax) {
+      return {
+        nextState: state,
+        error: `Question available marks (${sumAvailable}) cannot exceed paper maximum (${input.scoreMax}).`,
+      }
+    }
+    if (sumObtained > input.scoreRaw) {
+      return {
+        nextState: state,
+        error: `Question obtained marks (${sumObtained}) cannot exceed paper score (${input.scoreRaw}).`,
+      }
+    }
+    const remainingAvailable = input.scoreMax - sumAvailable
+    const remainingObtained = input.scoreRaw - sumObtained
+    if (remainingObtained > remainingAvailable) {
+      return {
+        nextState: state,
+        error: `Remaining untagged marks (${remainingObtained}/${remainingAvailable}) cannot exceed remaining available marks.`,
+      }
+    }
+  }
+
   const paperId = makeId('demo-paper')
   const accuracyPct = Math.round((input.scoreRaw / input.scoreMax) * 1000) / 10
 
@@ -288,11 +405,11 @@ export function demoLogFullPaper(
     id: paperId,
     user_id: DEMO_USER_ID,
     subject_id: input.subjectId,
-    subject_paper_id: input.subjectPaperId,
+    subject_paper_id: resolvedPaper.id,
     paper_code: input.paperCode.trim(),
     year: input.year,
     session: input.session,
-    paper_number: input.paperNumber,
+    paper_number: resolvedPaper.paper_number,
     attempted_at: input.attemptedAt,
     score_raw: input.scoreRaw,
     score_max: input.scoreMax,
@@ -314,6 +431,7 @@ export function demoLogFullPaper(
       id: makeId('demo-pq'),
       paper_id: paperId,
       subject_id: input.subjectId,
+      question_number: q.questionNumber.trim(),
       chapter_id: q.chapterId,
       chapter_ids: q.chapterId ? [q.chapterId] : [],
       marks_obtained: q.marksObtained,
@@ -323,20 +441,24 @@ export function demoLogFullPaper(
   const newXp = state.profile.total_xp + 25
   const newLevel = computeLevel(newXp)
 
-  return {
-    nextState: {
-      ...state,
-      profile: {
-        ...state.profile,
-        total_xp: newXp,
-        current_level: newLevel,
-        level_title: computeLevelTitle(newLevel),
-      },
-      papers: [newPaper, ...state.papers],
-      paperQuestions: [...state.paperQuestions, ...newQuestions],
+  const nextState: DemoState = {
+    ...state,
+    profile: {
+      ...state.profile,
+      total_xp: newXp,
+      current_level: newLevel,
+      level_title: computeLevelTitle(newLevel),
     },
-    paperId,
+    papers: [newPaper, ...state.papers],
+    paperQuestions: [...state.paperQuestions, ...newQuestions],
   }
+
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState, paperId }
 }
 
 export function demoLogQuestionPractice(
@@ -435,19 +557,23 @@ export function demoLogQuestionPractice(
   const newXp = state.profile.total_xp + 15
   const newLevel = computeLevel(newXp)
 
-  return {
-    nextState: {
-      ...state,
-      profile: {
-        ...state.profile,
-        total_xp: newXp,
-        current_level: newLevel,
-        level_title: computeLevelTitle(newLevel),
-      },
-      practiceSessions: [normalized, ...state.practiceSessions],
+  const nextState: DemoState = {
+    ...state,
+    profile: {
+      ...state.profile,
+      total_xp: newXp,
+      current_level: newLevel,
+      level_title: computeLevelTitle(newLevel),
     },
-    sessionId,
+    practiceSessions: [normalized, ...state.practiceSessions],
   }
+
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState, sessionId }
 }
 
 export function demoDeletePaper(state: DemoState, paperId: string): DemoState {
@@ -463,4 +589,237 @@ export function demoDeletePracticeSession(state: DemoState, sessionId: string): 
     ...state,
     practiceSessions: state.practiceSessions.filter((s) => s.id !== sessionId),
   }
+}
+
+const VALID_TARGET_GRADES = new Set<TargetGrade>(['A*', 'A', 'B', 'C', 'D', 'E'])
+
+export function demoUpdateTargetGrade(
+  state: DemoState,
+  subjectId: string,
+  grade: TargetGrade
+): { nextState: DemoState; error?: string } {
+  if (!VALID_TARGET_GRADES.has(grade)) {
+    return { nextState: state, error: 'Invalid target grade.' }
+  }
+  const bundles = buildDemoCatalogue(state.seedDate)
+  if (!bundles.some((b) => b.subject.id === subjectId)) {
+    return { nextState: state, error: 'Selected subject is not in this demo.' }
+  }
+  return {
+    nextState: {
+      ...state,
+      targetGrades: {
+        ...state.targetGrades,
+        [subjectId]: grade,
+      },
+    },
+  }
+}
+
+export function demoUpdateQuestionPractice(
+  state: DemoState,
+  input: PracticeUpdateInput,
+  nowIso = new Date().toISOString()
+): { nextState: DemoState; error?: string } {
+  const existing = state.practiceSessions.find((s) => s.id === input.sessionId)
+  if (!existing) return { nextState: state, error: 'Practice session not found.' }
+  if (!input.items.length) return { nextState: state, error: 'Add at least one question item.' }
+
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const bundle = bundles.find((b) => b.subject.id === existing.subject_id)
+  if (!bundle) return { nextState: state, error: 'Subject is not in this demo.' }
+
+  let totalRaw = 0
+  let totalMax = 0
+  const parentProv = input.provenance
+  const parentPaper = parentProv?.subjectPaperId
+    ? bundle.subjectPapers.find((sp) => sp.id === parentProv.subjectPaperId)
+    : undefined
+
+  const items: PracticeSessionRead['items'] = input.items.map((item, idx) => {
+    totalRaw += item.marksObtained
+    totalMax += item.marksAvailable
+
+    const itemProv =
+      item.provenanceMode === 'inherit'
+        ? parentProv
+        : item.provenanceMode === 'override'
+          ? item.provenance
+          : undefined
+
+    const itemPaperId =
+      item.provenanceMode === 'none'
+        ? null
+        : (itemProv?.subjectPaperId ?? null)
+    const itemPaper = itemPaperId
+      ? bundle.subjectPapers.find((sp) => sp.id === itemPaperId)
+      : undefined
+
+    const itemSourceLabel =
+      item.provenanceMode === 'none'
+        ? (item.provenance?.sourceLabel ?? null)
+        : (itemProv?.sourceLabel ?? null)
+
+    return {
+      id: makeId(`demo-psi-${idx + 1}`),
+      session_id: existing.id,
+      item_order: item.itemOrder ?? idx + 1,
+      question_label: item.questionLabel ?? null,
+      marks_obtained: item.marksObtained,
+      marks_available: item.marksAvailable,
+      notes: item.notes ?? null,
+      subject_paper_id: itemPaperId,
+      paper_number: itemPaper?.paper_number ?? (item.provenanceMode !== 'none' ? (itemProv?.paperNumber ?? null) : null),
+      exam_year: item.provenanceMode !== 'none' ? (itemProv?.examYear ?? null) : null,
+      exam_series: item.provenanceMode !== 'none' ? (itemProv?.examSeries ?? null) : null,
+      exam_variant: item.provenanceMode !== 'none' ? (itemProv?.examVariant ?? null) : null,
+      source_label: itemSourceLabel,
+      provenance_mode: item.provenanceMode,
+      created_at: existing.created_at,
+      chapter_ids: item.chapterIds,
+      eligible_for_readiness: true,
+      eligibility_reason: 'eligible',
+    }
+  })
+
+  if (totalMax <= 0) {
+    return { nextState: state, error: 'Total available marks must be greater than 0.' }
+  }
+
+  const updatedRaw: Omit<PracticeSessionRead, 'eligible_score_raw' | 'eligible_score_max' | 'eligible_for_readiness' | 'route_status'> = {
+    ...existing,
+    session_date: input.sessionDate,
+    title: input.title ?? null,
+    duration_mins: input.durationMins ?? null,
+    notes: input.notes ?? null,
+    total_score_raw: totalRaw,
+    total_score_max: totalMax,
+    accuracy_pct: Math.round((totalRaw / totalMax) * 1000) / 10,
+    subject_paper_id: parentProv?.subjectPaperId ?? null,
+    paper_number: parentPaper?.paper_number ?? parentProv?.paperNumber ?? null,
+    exam_year: parentProv?.examYear ?? null,
+    exam_series: parentProv?.examSeries ?? null,
+    exam_variant: parentProv?.examVariant ?? null,
+    source_label: parentProv?.sourceLabel ?? null,
+    updated_at: nowIso,
+    items,
+  }
+
+  const normalized = withPracticeEligibility(updatedRaw, bundle.routeContext)
+
+  const nextState: DemoState = {
+    ...state,
+    practiceSessions: state.practiceSessions.map((s) =>
+      s.id === existing.id ? normalized : s
+    ),
+  }
+
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState }
+}
+
+export function demoUpdatePaperQuestions(
+  state: DemoState,
+  paperId: string,
+  questions: {
+    questionNumber?: string | null
+    chapterId: string
+    marksObtained: number
+    marksAvailable: number
+  }[]
+): { nextState: DemoState; error?: string } {
+  const paper = state.papers.find((p) => p.id === paperId)
+  if (!paper) return { nextState: state, error: 'Paper not found in demo.' }
+
+  const bundles = buildDemoCatalogue(state.seedDate)
+  const bundle = bundles.find((b) => b.subject.id === paper.subject_id)
+  if (!bundle) return { nextState: state, error: 'Subject not found in demo.' }
+
+  const eligibility = resolveDemoPaperBreakdownEligibility(bundle, paper)
+  if (!eligibility.editable) {
+    return {
+      nextState: state,
+      error: eligibility.reason ?? 'This paper’s question breakdown cannot be edited.',
+    }
+  }
+
+  const validChapterIds = new Set(eligibility.eligibleChapterIds)
+
+  let sumObtained = 0
+  let sumAvailable = 0
+
+  for (let i = 0; i < questions.length; i += 1) {
+    const q = questions[i]
+    if (q.questionNumber && q.questionNumber.trim().length > 40) {
+      return { nextState: state, error: `Question ${i + 1}: question number must be 40 characters or fewer.` }
+    }
+    if (!q.chapterId || !validChapterIds.has(q.chapterId)) {
+      return {
+        nextState: state,
+        error: `Question ${i + 1}: select an eligible chapter mapped to this paper and stage.`,
+      }
+    }
+    if (!Number.isFinite(q.marksAvailable) || q.marksAvailable <= 0) {
+      return { nextState: state, error: `Question ${i + 1}: available marks must be greater than 0.` }
+    }
+    if (!Number.isFinite(q.marksObtained) || q.marksObtained < 0 || q.marksObtained > q.marksAvailable) {
+      return { nextState: state, error: `Question ${i + 1}: obtained marks must be between 0 and available marks.` }
+    }
+    sumObtained += q.marksObtained
+    sumAvailable += q.marksAvailable
+  }
+
+  if (sumAvailable > paper.score_max) {
+    return {
+      nextState: state,
+      error: `Breakdown available marks (${sumAvailable}) cannot exceed paper max (${paper.score_max}).`,
+    }
+  }
+  if (sumObtained > paper.score_raw) {
+    return {
+      nextState: state,
+      error: `Breakdown obtained marks (${sumObtained}) cannot exceed paper score (${paper.score_raw}).`,
+    }
+  }
+  const remainingAvailable = paper.score_max - sumAvailable
+  const remainingObtained = paper.score_raw - sumObtained
+  if (remainingObtained > remainingAvailable) {
+    return {
+      nextState: state,
+      error:
+        sumAvailable === paper.score_max
+          ? `Complete breakdown obtained marks (${sumObtained}) must equal paper score (${paper.score_raw}).`
+          : `Partial breakdown leaves an impossible remainder (${remainingObtained} obtained in ${remainingAvailable} remaining available marks).`,
+    }
+  }
+
+  const nextQuestions: DemoPaperQuestion[] = questions.map((q) => ({
+    id: makeId('demo-pq'),
+    paper_id: paper.id,
+    subject_id: paper.subject_id,
+    question_number: q.questionNumber?.trim() ? q.questionNumber.trim() : null,
+    chapter_id: q.chapterId,
+    chapter_ids: [q.chapterId],
+    marks_obtained: q.marksObtained,
+    marks_available: q.marksAvailable,
+  }))
+
+  const nextState: DemoState = {
+    ...state,
+    paperQuestions: [
+      ...state.paperQuestions.filter((q) => q.paper_id !== paper.id),
+      ...nextQuestions,
+    ],
+  }
+
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState }
 }

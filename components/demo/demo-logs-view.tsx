@@ -1,23 +1,48 @@
 'use client'
 
 import Link from 'next/link'
-import { useId, useRef, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { useId, useMemo, useRef, useState } from 'react'
+import { Layers, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { SubjectFilterTabs } from '@/components/papers/subject-filter-tabs'
 import { attemptTabs } from '@/components/papers/logs-workspace'
-import { formatDateOnly, dateInTimeZone } from '@/lib/date'
+import { LogPaperModal } from '@/components/papers/log-paper-modal'
+import { LogQuestionsModal } from '@/components/papers/log-questions-modal'
+import { formatDateOnly } from '@/lib/date'
 import { useDemo } from '@/lib/demo/provider'
-import { buildDemoLogsData } from '@/lib/demo/selectors'
-import { eligiblePracticeLoggingChapterIds } from '@/lib/practice-analytics'
-import type { PaperSession, PaperStage } from '@/types/database'
+import {
+  buildDemoLogsData,
+  buildDemoPaperCode,
+  buildDemoPaperModalCatalogue,
+  resolveDemoPaperBreakdownEligibility,
+} from '@/lib/demo/selectors'
+import { buildDemoCatalogue } from '@/lib/demo/seed'
+import type { PaperWithSubject } from '@/types'
+import type { PracticeSessionRead } from '@/types/practice-sessions'
 
 function formatPercent(value: number | null) {
   return value === null ? '—' : `${value.toFixed(1)}%`
 }
 
+interface BreakdownDraftRow {
+  key: string
+  questionNumber: string
+  chapterId: string
+  marksObtained: string
+  marksAvailable: string
+  wasUnmapped?: boolean
+}
+
 export function DemoLogsView() {
-  const { state, logFullPaper, logQuestionPractice, deletePaper, deletePracticeSession } = useDemo()
+  const {
+    state,
+    logFullPaper,
+    logQuestionPractice,
+    updateQuestionPractice,
+    updatePaperQuestions,
+    deletePaper,
+    deletePracticeSession,
+  } = useDemo()
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null)
   const [attemptType, setAttemptType] = useState<'full_paper' | 'practice'>('full_paper')
   const tabsId = useId()
@@ -27,186 +52,133 @@ export function DemoLogsView() {
 
   const [paperModalOpen, setPaperModalOpen] = useState(false)
   const [practiceModalOpen, setPracticeModalOpen] = useState(false)
+  const [editingSession, setEditingSession] = useState<PracticeSessionRead | null>(null)
+  const [breakdownPaper, setBreakdownPaper] = useState<PaperWithSubject | null>(null)
+  const [breakdownRows, setBreakdownRows] = useState<BreakdownDraftRow[]>([])
+  const [breakdownError, setBreakdownError] = useState('')
   const [actionNotice, setActionNotice] = useState<string | null>(null)
+  const breakdownKeyRef = useRef(1)
 
-  const { papers, sessions, formSubjects, userSubjects, catalogue } = buildDemoLogsData(
-    state,
-    selectedSubjectId
+  const { papers, paperQuestions, sessions, formSubjects, userSubjects, catalogue } =
+    buildDemoLogsData(state, selectedSubjectId)
+  const demoPaperCatalogue = useMemo(
+    () => buildDemoPaperModalCatalogue(buildDemoCatalogue(state.seedDate)),
+    [state.seedDate]
   )
-  const today = dateInTimeZone(new Date(), state.profile.timezone)
 
-  // ── Full Paper Form State ────────────────────────────────────────────────
-  const defaultPaperSubj = selectedSubjectId ?? catalogue[0]?.subject.id ?? ''
-  const [fpSubjectId, setFpSubjectId] = useState(defaultPaperSubj)
-  const [fpStage, setFpStage] = useState<PaperStage>('as')
-  const [fpPaperId, setFpPaperId] = useState('')
-  const [fpCode, setFpCode] = useState('9709/12/M/J/25')
-  const [fpYear, setFpYear] = useState(2025)
-  const [fpSession, setFpSession] = useState<PaperSession>('may_jun')
-  const [fpDate, setFpDate] = useState(today)
-  const [fpScoreRaw, setFpScoreRaw] = useState('58')
-  const [fpScoreMax, setFpScoreMax] = useState('75')
-  const [fpChapterId, setFpChapterId] = useState('')
-  const [fpNotes, setFpNotes] = useState('')
-  const [fpError, setFpError] = useState('')
-
-  // ── Question Practice Form State ─────────────────────────────────────────
-  const [qpSubjectId, setQpSubjectId] = useState(defaultPaperSubj)
-  const [qpStage, setQpStage] = useState<PaperStage>('as')
-  const [qpDate, setQpDate] = useState(today)
-  const [qpTitle, setQpTitle] = useState('')
-  const [qpPaperId, setQpPaperId] = useState('')
-  const [qpChapterId, setQpChapterId] = useState('')
-  const [qpQuestionLabel, setQpQuestionLabel] = useState('Q1–Q3')
-  const [qpMarksObtained, setQpMarksObtained] = useState('16')
-  const [qpMarksAvailable, setQpMarksAvailable] = useState('20')
-  const [qpError, setQpError] = useState('')
-
-  const fpBundle = catalogue.find((b) => b.subject.id === fpSubjectId) ?? catalogue[0]
-  const qpBundle = catalogue.find((b) => b.subject.id === qpSubjectId) ?? catalogue[0]
-
-  const eligibleQpChapterIds = qpBundle
-    ? new Set(eligiblePracticeLoggingChapterIds(qpBundle.routeContext, qpStage, qpPaperId || null))
-    : new Set<string>()
-  const eligibleQpChapters = (qpBundle?.chapters ?? []).filter((ch) =>
-    eligibleQpChapterIds.has(ch.id)
-  )
+  const breakdownBundle = breakdownPaper
+    ? catalogue.find((b) => b.subject.id === breakdownPaper.subject_id)
+    : undefined
+  const breakdownEligibility = breakdownPaper
+    ? resolveDemoPaperBreakdownEligibility(breakdownBundle, breakdownPaper)
+    : null
+  const breakdownEligibleChapters =
+    breakdownBundle && breakdownEligibility?.editable
+      ? breakdownBundle.chapters.filter((ch) =>
+          breakdownEligibility.eligibleChapterIds.includes(ch.id)
+        )
+      : []
 
   const openFullPaperModal = () => {
-    const subjId = selectedSubjectId ?? catalogue[0]?.subject.id ?? ''
-    const bundle = catalogue.find((b) => b.subject.id === subjId) ?? catalogue[0]
-    setFpSubjectId(subjId)
-    setFpStage(bundle?.enrollment.current_stage === 'a2' ? 'a2' : 'as')
-    setFpPaperId(bundle?.subjectPapers[0]?.id ?? '')
-    setFpCode(`${bundle?.subject.code ?? '9709'}/12/M/J/25`)
-    setFpChapterId(bundle?.chapters[0]?.id ?? '')
-    setFpError('')
     setPaperModalOpen(true)
   }
 
-  const openPracticeModal = () => {
-    const subjId = selectedSubjectId ?? catalogue[0]?.subject.id ?? ''
-    const bundle = catalogue.find((b) => b.subject.id === subjId) ?? catalogue[0]
-    const stage: PaperStage = bundle?.enrollment.current_stage === 'a2' ? 'a2' : 'as'
-    setQpSubjectId(subjId)
-    setQpStage(stage)
-    setQpPaperId('')
-    const eligible = bundle
-      ? eligiblePracticeLoggingChapterIds(bundle.routeContext, stage, null)
-      : []
-    setQpChapterId(eligible[0] ?? bundle?.chapters[0]?.id ?? '')
-    setQpTitle('Targeted topical drill')
-    setQpError('')
+  const openCreatePracticeModal = () => {
+    setEditingSession(null)
     setPracticeModalOpen(true)
   }
 
-  const handleFullPaperSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    setFpError('')
-    const raw = Number(fpScoreRaw)
-    const max = Number(fpScoreMax)
-    if (!fpCode.trim()) {
-      setFpError('Enter a paper code (e.g. 9709/12/M/J/25).')
-      return
-    }
-    if (!Number.isFinite(max) || max <= 0) {
-      setFpError('Maximum marks must be greater than 0.')
-      return
-    }
-    if (!Number.isFinite(raw) || raw < 0 || raw > max) {
-      setFpError('Obtained marks must be between 0 and maximum marks.')
-      return
-    }
-
-    const selectedSp = fpBundle?.subjectPapers.find((sp) => sp.id === fpPaperId) ?? null
-    const outcome = logFullPaper({
-      subjectId: fpSubjectId,
-      stage: fpStage,
-      subjectPaperId: selectedSp?.id ?? null,
-      paperNumber: selectedSp?.paper_number ?? null,
-      paperCode: fpCode.trim(),
-      year: fpYear,
-      session: fpSession,
-      attemptedAt: fpDate,
-      scoreRaw: raw,
-      scoreMax: max,
-      timeTakenMins: 75,
-      notes: fpNotes,
-      questions: fpChapterId
-        ? [
-            {
-              questionNumber: 'All',
-              chapterId: fpChapterId,
-              marksObtained: raw,
-              marksAvailable: max,
-            },
-          ]
-        : [],
-    })
-
-    if (outcome.error) {
-      setFpError(outcome.error)
-      return
-    }
-
-    setPaperModalOpen(false)
-    setAttemptType('full_paper')
-    setActionNotice('Full paper logged to demo session (+25 XP). Analytics updated.')
+  const openEditPracticeModal = (session: PracticeSessionRead) => {
+    setEditingSession(session)
+    setPracticeModalOpen(true)
   }
 
-  const handlePracticeSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    setQpError('')
-    const obtained = Number(qpMarksObtained)
-    const available = Number(qpMarksAvailable)
-    if (!Number.isFinite(available) || available <= 0) {
-      setQpError('Marks available must be greater than 0.')
-      return
-    }
-    if (!Number.isFinite(obtained) || obtained < 0 || obtained > available) {
-      setQpError('Marks obtained must be between 0 and marks available.')
-      return
-    }
-    if (!qpChapterId) {
-      setQpError('Select a syllabus chapter for this practice item.')
-      return
-    }
-
-    const selectedSp = qpBundle?.subjectPapers.find((sp) => sp.id === qpPaperId) ?? null
-    const outcome = logQuestionPractice({
-      subjectId: qpSubjectId,
-      stage: qpStage,
-      sessionDate: qpDate,
-      title: qpTitle.trim() || 'Question practice session',
-      durationMins: 30,
-      notes: null,
-      provenance: selectedSp
-        ? {
-            subjectPaperId: selectedSp.id,
-            paperNumber: selectedSp.paper_number,
-            sourceLabel: 'Demo practice',
-          }
-        : { sourceLabel: 'Demo topical practice' },
-      items: [
+  const openBreakdownModal = (paper: PaperWithSubject) => {
+    const bundle = catalogue.find((b) => b.subject.id === paper.subject_id)
+    const eligibility = resolveDemoPaperBreakdownEligibility(bundle, paper)
+    const existing = paperQuestions.filter((q) => q.paper_id === paper.id)
+    setBreakdownPaper(paper)
+    setBreakdownError('')
+    if (existing.length > 0) {
+      setBreakdownRows(
+        existing.map((q) => ({
+          key: `bd-${breakdownKeyRef.current++}`,
+          questionNumber: q.question_number ?? '',
+          chapterId: q.chapter_id ?? '',
+          marksObtained: String(q.marks_obtained),
+          marksAvailable: String(q.marks_available),
+          wasUnmapped: q.chapter_id === null,
+        }))
+      )
+    } else if (eligibility.editable) {
+      setBreakdownRows([
         {
-          itemOrder: 1,
-          questionLabel: qpQuestionLabel.trim() || 'Q1',
-          marksObtained: obtained,
-          marksAvailable: available,
-          chapterIds: [qpChapterId],
-          provenanceMode: selectedSp ? 'inherit' : 'none',
+          key: `bd-${breakdownKeyRef.current++}`,
+          questionNumber: '',
+          chapterId: '',
+          marksObtained: '',
+          marksAvailable: '',
         },
-      ],
-    })
+      ])
+    } else {
+      setBreakdownRows([])
+    }
+  }
 
-    if (outcome.error) {
-      setQpError(outcome.error)
+  const handleBreakdownSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!breakdownPaper) return
+    setBreakdownError('')
+
+    const existingForPaper = paperQuestions.filter((q) => q.paper_id === breakdownPaper.id)
+    if (breakdownRows.length === 0 && existingForPaper.length === 0) {
+      setBreakdownError('Add at least one chapter row to record a breakdown, or Cancel.')
       return
     }
 
-    setPracticeModalOpen(false)
-    setAttemptType('practice')
-    setActionNotice('Question practice logged to demo session (+15 XP). Analytics updated.')
+    const parsedRows: {
+      questionNumber: string | null
+      chapterId: string
+      marksObtained: number
+      marksAvailable: number
+    }[] = []
+    for (let i = 0; i < breakdownRows.length; i += 1) {
+      const row = breakdownRows[i]
+      const qNum = row.questionNumber.trim()
+      if (qNum.length > 40) {
+        setBreakdownError(`Question ${i + 1}: question number must be 40 characters or fewer.`)
+        return
+      }
+      if (!row.chapterId) {
+        setBreakdownError(`Question ${i + 1}: select an eligible chapter.`)
+        return
+      }
+      const obtStr = row.marksObtained.trim()
+      const availStr = row.marksAvailable.trim()
+      if (obtStr === '') {
+        setBreakdownError(`Question ${i + 1}: enter obtained marks (use 0 for zero marks).`)
+        return
+      }
+      if (availStr === '') {
+        setBreakdownError(`Question ${i + 1}: enter available marks.`)
+        return
+      }
+      parsedRows.push({
+        questionNumber: qNum || null,
+        chapterId: row.chapterId,
+        marksObtained: Number(obtStr),
+        marksAvailable: Number(availStr),
+      })
+    }
+
+    const outcome = updatePaperQuestions(breakdownPaper.id, parsedRows)
+    if (outcome.error) {
+      setBreakdownError(outcome.error)
+      return
+    }
+
+    setBreakdownPaper(null)
+    setActionNotice('Full-paper question breakdown updated. Chapter accuracy analytics updated.')
   }
 
   return (
@@ -225,7 +197,7 @@ export function DemoLogsView() {
             Practice Logs
           </h1>
           <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-            Record full past papers or question-practice sessions and inspect the updated{' '}
+            Record full past papers, question-level breakdowns, or multi-question practice sessions and inspect{' '}
             <Link href="/demo/stats" style={{ color: 'var(--accent-primary)' }}>
               Stats &amp; Analytics
             </Link>
@@ -248,7 +220,7 @@ export function DemoLogsView() {
             ref={practiceTriggerRef}
             type="button"
             className="btn btn-ghost touch-target-btn"
-            onClick={openPracticeModal}
+            onClick={openCreatePracticeModal}
             style={{ minHeight: 44, gap: 6 }}
           >
             <Plus size={15} aria-hidden="true" />
@@ -316,56 +288,72 @@ export function DemoLogsView() {
               No full papers logged for this filter yet.
             </div>
           ) : (
-            papers.map((paper) => (
-              <article
-                key={paper.id}
-                className="card"
-                style={{
-                  padding: '16px 18px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 12,
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span
-                      style={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: '50%',
-                        background: paper.subjects?.color_hex ?? 'var(--accent-primary)',
-                      }}
-                    />
-                    <strong style={{ fontSize: '0.95rem' }}>{paper.paper_code}</strong>
-                    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                      {paper.subjects?.name} · {paper.stage?.toUpperCase() ?? 'Untagged'}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                    {formatDateOnly(paper.attempted_at, { day: 'numeric', month: 'short', year: 'numeric' })} ·{' '}
-                    {paper.score_raw}/{paper.score_max} marks ({formatPercent(paper.accuracy_pct)})
-                  </div>
-                  {paper.notes && (
-                    <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                      {paper.notes}
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  className="btn btn-ghost touch-target-btn"
-                  aria-label={`Delete paper ${paper.paper_code}`}
-                  onClick={() => deletePaper(paper.id)}
-                  style={{ minHeight: 44, color: 'var(--text-muted)' }}
+            papers.map((paper) => {
+              const qCount = paperQuestions.filter((q) => q.paper_id === paper.id).length
+              return (
+                <article
+                  key={paper.id}
+                  className="card"
+                  style={{
+                    padding: '16px 18px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                  }}
                 >
-                  <Trash2 size={15} aria-hidden="true" />
-                </button>
-              </article>
-            ))
+                  <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: '50%',
+                          background: paper.subjects?.color_hex ?? 'var(--accent-primary)',
+                        }}
+                      />
+                      <strong style={{ fontSize: '0.95rem' }}>{paper.paper_code}</strong>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {paper.subjects?.name} · {paper.stage?.toUpperCase() ?? 'Untagged'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                      {formatDateOnly(paper.attempted_at, { day: 'numeric', month: 'short', year: 'numeric' })} ·{' '}
+                      {paper.score_raw}/{paper.score_max} marks ({formatPercent(paper.accuracy_pct)}) ·{' '}
+                      {qCount} {qCount === 1 ? 'chapter item' : 'chapter items'}
+                    </div>
+                    {paper.notes && (
+                      <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {paper.notes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost touch-target-btn"
+                      aria-label={`Question breakdown for ${paper.paper_code}`}
+                      onClick={() => openBreakdownModal(paper)}
+                      style={{ minHeight: 44, fontSize: '0.8rem', gap: 6 }}
+                    >
+                      <Layers size={14} aria-hidden="true" />
+                      <span>Breakdown ({qCount})</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost touch-target-btn"
+                      aria-label={`Delete paper ${paper.paper_code}`}
+                      onClick={() => deletePaper(paper.id)}
+                      style={{ minHeight: 44, color: 'var(--text-muted)' }}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </article>
+              )
+            })
           )}
         </section>
       ) : (
@@ -390,7 +378,7 @@ export function DemoLogsView() {
                     gap: 12,
                   }}
                 >
-                  <div style={{ minWidth: 0 }}>
+                  <div style={{ minWidth: 0, flex: '1 1 240px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: '0.95rem' }}>
                         {session.title || 'Question practice'}
@@ -406,15 +394,27 @@ export function DemoLogsView() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn btn-ghost touch-target-btn"
-                    aria-label={`Delete practice session ${session.title || session.session_date}`}
-                    onClick={() => deletePracticeSession(session.id)}
-                    style={{ minHeight: 44, color: 'var(--text-muted)' }}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost touch-target-btn"
+                      aria-label={`Edit practice session ${session.title || session.session_date}`}
+                      onClick={() => openEditPracticeModal(session)}
+                      style={{ minHeight: 44, fontSize: '0.8rem', gap: 6 }}
+                    >
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost touch-target-btn"
+                      aria-label={`Delete practice session ${session.title || session.session_date}`}
+                      onClick={() => deletePracticeSession(session.id)}
+                      style={{ minHeight: 44, color: 'var(--text-muted)' }}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
                 </article>
               )
             })
@@ -422,315 +422,318 @@ export function DemoLogsView() {
         </section>
       )}
 
-      {/* Log Full Paper Dialog */}
+      {/* Full Paper Modal (reuses signed-in LogPaperModal with explicit demo adapter) */}
+      {paperModalOpen && (
+        <LogPaperModal
+          timeZone={state.profile.timezone}
+          preferredSubjectId={selectedSubjectId}
+          demoMode
+          demoCatalogue={demoPaperCatalogue}
+          onSubmitDemo={(input) => {
+            const bundle = catalogue.find((b) => b.subject.id === input.subjectId)
+            const scoreRaw = input.questions.reduce((sum, q) => sum + q.marksObtained, 0)
+            const scoreMax = input.questions.reduce((sum, q) => sum + q.marksAvailable, 0)
+            const paperCode = buildDemoPaperCode(
+              bundle?.subject.code,
+              input.paperNumber,
+              input.variant,
+              input.year,
+              input.session
+            )
+            const outcome = logFullPaper({
+              subjectId: input.subjectId,
+              stage: input.stage,
+              subjectPaperId: input.subjectPaperId ?? null,
+              paperNumber: input.paperNumber,
+              variant: input.variant,
+              paperCode,
+              year: input.year,
+              session: input.session,
+              attemptedAt: input.attemptedAt,
+              scoreRaw,
+              scoreMax,
+              timeTakenMins: input.timeTakenMins ?? null,
+              notes: input.notes ?? null,
+              questions: input.questions,
+            })
+            if (outcome.error) return { error: outcome.error }
+            return {}
+          }}
+          onClose={() => setPaperModalOpen(false)}
+          onSuccess={() => {
+            setPaperModalOpen(false)
+            setAttemptType('full_paper')
+            setActionNotice('Full paper logged to demo session (+25 XP). Analytics updated.')
+          }}
+        />
+      )}
+
+      {/* Multi-Question Create / Edit Modal (reuses signed-in LogQuestionsModal) */}
+      {practiceModalOpen && (
+        <LogQuestionsModal
+          subjects={formSubjects}
+          timeZone={state.profile.timezone}
+          preferredSubjectId={selectedSubjectId}
+          existing={editingSession ?? undefined}
+          demoMode
+          onSubmitDemo={(payload) => {
+            if (payload.mode === 'edit') {
+              return updateQuestionPractice(payload.input)
+            }
+            return logQuestionPractice(payload.input)
+          }}
+          onClose={() => {
+            setPracticeModalOpen(false)
+            setEditingSession(null)
+          }}
+          onSuccess={() => {
+            const wasEdit = Boolean(editingSession)
+            setPracticeModalOpen(false)
+            setEditingSession(null)
+            setAttemptType('practice')
+            setActionNotice(
+              wasEdit
+                ? 'Question practice session updated. Analytics recomputed.'
+                : 'Question practice logged to demo session (+15 XP). Analytics updated.'
+            )
+          }}
+        />
+      )}
+
+      {/* Full-Paper Question Breakdown Dialog */}
       <Dialog
-        isOpen={paperModalOpen}
-        onClose={() => setPaperModalOpen(false)}
-        titleId="demo-log-paper-title"
-        returnFocusRef={paperTriggerRef}
+        isOpen={Boolean(breakdownPaper)}
+        onClose={() => setBreakdownPaper(null)}
+        titleId="demo-breakdown-title"
         showCloseButton
-        closeButtonAriaLabel="Close log full paper dialog"
-        maxWidth={520}
+        closeButtonAriaLabel="Close paper breakdown dialog"
+        maxWidth={600}
       >
-        <form onSubmit={handleFullPaperSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <h2 id="demo-log-paper-title" className="text-heading-2" style={{ margin: 0, paddingRight: 36 }}>
-            Log Full Paper (Demo)
-          </h2>
+        {breakdownPaper && (
+          <form onSubmit={handleBreakdownSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 'clamp(18px, 4vw, 24px)' }}>
+            <div style={{ paddingRight: 40 }}>
+              <h2 id="demo-breakdown-title" className="text-heading-2" style={{ margin: 0 }}>
+                Question Breakdown · {breakdownPaper.paper_code}
+              </h2>
+              <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                Paper total: {breakdownPaper.score_raw}/{breakdownPaper.score_max} marks ({formatPercent(breakdownPaper.accuracy_pct)}). Partial breakdowns are supported as long as the unmapped remainder stays valid; complete breakdowns must match the paper total.
+              </p>
+            </div>
 
-          {fpError && (
-            <p role="alert" style={{ margin: 0, color: 'var(--danger)', fontSize: '0.85rem' }}>
-              {fpError}
+            {breakdownEligibility && !breakdownEligibility.editable && (
+              <div
+                role="status"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: '0.82rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {breakdownEligibility.reason}
+              </div>
+            )}
+
+            {breakdownError && (
+              <p role="alert" style={{ margin: 0, color: 'var(--danger)', fontSize: '0.85rem' }}>
+                {breakdownError}
+              </p>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {breakdownRows.map((row, idx) => {
+                const isIneligibleSaved =
+                  Boolean(row.chapterId) &&
+                  Boolean(breakdownEligibility?.editable) &&
+                  !breakdownEligibility?.eligibleChapterIds.includes(row.chapterId)
+                const ineligibleSavedChapter = isIneligibleSaved
+                  ? breakdownBundle?.chapters.find((ch) => ch.id === row.chapterId)
+                  : undefined
+
+                return (
+                <div
+                  key={row.key}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    alignItems: 'flex-end',
+                  }}
+                >
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '0 1 88px', minWidth: 72 }}>
+                    Q#
+                    <input
+                      className="input"
+                      type="text"
+                      maxLength={40}
+                      disabled={!breakdownEligibility?.editable}
+                      aria-label={`Breakdown row ${idx + 1} question number`}
+                      placeholder="Unlabeled"
+                      value={row.questionNumber}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setBreakdownRows((prev) =>
+                          prev.map((r) => (r.key === row.key ? { ...r, questionNumber: val } : r))
+                        )
+                      }}
+                    />
+                  </label>
+
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 200px', minWidth: 0 }}>
+                    Chapter {idx + 1}
+                    <select
+                      className="input"
+                      aria-label={`Breakdown row ${idx + 1} chapter`}
+                      disabled={!breakdownEligibility?.editable}
+                      value={row.chapterId}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setBreakdownRows((prev) =>
+                          prev.map((r) => (r.key === row.key ? { ...r, chapterId: val } : r))
+                        )
+                      }}
+                    >
+                      {(breakdownEligibility?.editable || row.wasUnmapped) && (
+                        <option value="">
+                          {row.wasUnmapped ? 'Unmapped (select eligible chapter…)' : 'Select chapter…'}
+                        </option>
+                      )}
+                      {isIneligibleSaved && (
+                        <option value={row.chapterId} disabled>
+                          {ineligibleSavedChapter
+                            ? `Ch ${ineligibleSavedChapter.number}: ${ineligibleSavedChapter.title} · no longer eligible`
+                            : `Saved chapter (${row.chapterId}) · no longer eligible`}
+                        </option>
+                      )}
+                      {(breakdownEligibility?.editable
+                        ? breakdownEligibleChapters
+                        : breakdownBundle?.chapters ?? []
+                      ).map((ch) => (
+                        <option key={ch.id} value={ch.id}>
+                          Ch {ch.number}: {ch.title}
+                        </option>
+                      ))}
+                    </select>
+                    {row.wasUnmapped && row.chapterId === '' && (
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        Currently unmapped — select an eligible chapter before saving.
+                      </span>
+                    )}
+                    {isIneligibleSaved && (
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        No longer eligible for this paper — select an eligible chapter or remove this row.
+                      </span>
+                    )}
+                  </label>
+
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 88px', minWidth: 76 }}>
+                    Obtained
+                    <input
+                      className="input"
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      disabled={!breakdownEligibility?.editable}
+                      aria-label={`Breakdown row ${idx + 1} obtained marks`}
+                      value={row.marksObtained}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setBreakdownRows((prev) =>
+                          prev.map((r) => (r.key === row.key ? { ...r, marksObtained: val } : r))
+                        )
+                      }}
+                    />
+                  </label>
+
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 88px', minWidth: 76 }}>
+                    Available
+                    <input
+                      className="input"
+                      type="number"
+                      min={1}
+                      step="0.5"
+                      disabled={!breakdownEligibility?.editable}
+                      aria-label={`Breakdown row ${idx + 1} available marks`}
+                      value={row.marksAvailable}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setBreakdownRows((prev) =>
+                          prev.map((r) => (r.key === row.key ? { ...r, marksAvailable: val } : r))
+                        )
+                      }}
+                    />
+                  </label>
+
+                  {breakdownEligibility?.editable && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost touch-target-btn"
+                      aria-label={`Remove breakdown row ${idx + 1}`}
+                      onClick={() =>
+                        setBreakdownRows((prev) => prev.filter((r) => r.key !== row.key))
+                      }
+                      style={{ minHeight: 44, color: 'var(--text-muted)' }}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                )
+              })}
+            </div>
+
+            {breakdownEligibility?.editable && (
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-ghost touch-target-btn"
+                  onClick={() =>
+                    setBreakdownRows((prev) => [
+                      ...prev,
+                      {
+                        key: `bd-${breakdownKeyRef.current++}`,
+                        questionNumber: '',
+                        chapterId: '',
+                        marksObtained: '',
+                        marksAvailable: '',
+                      },
+                    ])
+                  }
+                  style={{ minHeight: 44, fontSize: '0.82rem', gap: 6 }}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>Add chapter row</span>
+                </button>
+              </div>
+            )}
+
+            <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              Full-paper header editing, paper stage re-tagging, and standalone paper-detail routes are disabled in demo mode.
             </p>
-          )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Subject
-              <select
-                className="input"
-                value={fpSubjectId}
-                onChange={(e) => {
-                  const nextId = e.target.value
-                  const nextBundle = catalogue.find((b) => b.subject.id === nextId)
-                  setFpSubjectId(nextId)
-                  setFpPaperId(nextBundle?.subjectPapers[0]?.id ?? '')
-                  setFpChapterId(nextBundle?.chapters[0]?.id ?? '')
-                  setFpCode(`${nextBundle?.subject.code ?? '9709'}/12/M/J/25`)
-                }}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>
+              <button
+                type="button"
+                className="btn btn-ghost touch-target-btn"
+                onClick={() => setBreakdownPaper(null)}
+                style={{ minHeight: 44 }}
               >
-                {catalogue.map((b) => (
-                  <option key={b.subject.id} value={b.subject.id}>
-                    {b.subject.name} ({b.subject.code})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Stage
-              <select className="input" value={fpStage} onChange={(e) => setFpStage(e.target.value as PaperStage)}>
-                <option value="as">AS</option>
-                <option value="a2">A2</option>
-              </select>
-            </label>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Paper component
-              <select className="input" value={fpPaperId} onChange={(e) => setFpPaperId(e.target.value)}>
-                {(fpBundle?.subjectPapers ?? []).map((sp) => (
-                  <option key={sp.id} value={sp.id}>
-                    Paper {sp.paper_number} · {sp.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Paper code
-              <input className="input" value={fpCode} onChange={(e) => setFpCode(e.target.value)} required />
-            </label>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Year
-              <input
-                className="input"
-                type="number"
-                min={2000}
-                max={2030}
-                value={fpYear}
-                onChange={(e) => setFpYear(Number(e.target.value))}
-              />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Session
-              <select className="input" value={fpSession} onChange={(e) => setFpSession(e.target.value as PaperSession)}>
-                <option value="feb_mar">Feb/Mar</option>
-                <option value="may_jun">May/Jun</option>
-                <option value="oct_nov">Oct/Nov</option>
-              </select>
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Attempt date
-              <input className="input" type="date" value={fpDate} onChange={(e) => setFpDate(e.target.value)} />
-            </label>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Score obtained
-              <input
-                className="input"
-                type="number"
-                min={0}
-                step="0.5"
-                value={fpScoreRaw}
-                onChange={(e) => setFpScoreRaw(e.target.value)}
-                required
-              />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Max marks
-              <input
-                className="input"
-                type="number"
-                min={1}
-                step="0.5"
-                value={fpScoreMax}
-                onChange={(e) => setFpScoreMax(e.target.value)}
-                required
-              />
-            </label>
-          </div>
-
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-            Primary chapter focus (updates chapter accuracy)
-            <select className="input" value={fpChapterId} onChange={(e) => setFpChapterId(e.target.value)}>
-              <option value="">None</option>
-              {(fpBundle?.chapters ?? []).map((ch) => (
-                <option key={ch.id} value={ch.id}>
-                  Ch {ch.number}: {ch.title}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-            Notes (optional)
-            <input
-              className="input"
-              value={fpNotes}
-              onChange={(e) => setFpNotes(e.target.value)}
-              placeholder="e.g. Timed run; check integration signs"
-            />
-          </label>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
-            <button
-              type="button"
-              className="btn btn-ghost touch-target-btn"
-              onClick={() => setPaperModalOpen(false)}
-              style={{ minHeight: 44 }}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary touch-target-btn" style={{ minHeight: 44 }}>
-              Save paper to demo
-            </button>
-          </div>
-        </form>
-      </Dialog>
-
-      {/* Log Question Practice Dialog */}
-      <Dialog
-        isOpen={practiceModalOpen}
-        onClose={() => setPracticeModalOpen(false)}
-        titleId="demo-log-questions-title"
-        returnFocusRef={practiceTriggerRef}
-        showCloseButton
-        closeButtonAriaLabel="Close log questions dialog"
-        maxWidth={520}
-      >
-        <form onSubmit={handlePracticeSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <h2 id="demo-log-questions-title" className="text-heading-2" style={{ margin: 0, paddingRight: 36 }}>
-            Log Question Practice (Demo)
-          </h2>
-
-          {qpError && (
-            <p role="alert" style={{ margin: 0, color: 'var(--danger)', fontSize: '0.85rem' }}>
-              {qpError}
-            </p>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Subject
-              <select
-                className="input"
-                value={qpSubjectId}
-                onChange={(e) => {
-                  const nextId = e.target.value
-                  const nextBundle = catalogue.find((b) => b.subject.id === nextId)
-                  setQpSubjectId(nextId)
-                  setQpPaperId('')
-                  const nextIds = nextBundle
-                    ? eligiblePracticeLoggingChapterIds(nextBundle.routeContext, qpStage, null)
-                    : []
-                  setQpChapterId(nextIds[0] ?? nextBundle?.chapters[0]?.id ?? '')
-                }}
-              >
-                {catalogue.map((b) => (
-                  <option key={b.subject.id} value={b.subject.id}>
-                    {b.subject.name} ({b.subject.code})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Stage
-              <select
-                className="input"
-                value={qpStage}
-                onChange={(e) => {
-                  const nextStage = e.target.value as PaperStage
-                  setQpStage(nextStage)
-                  const nextIds = qpBundle
-                    ? eligiblePracticeLoggingChapterIds(qpBundle.routeContext, nextStage, qpPaperId || null)
-                    : []
-                  setQpChapterId(nextIds[0] ?? '')
-                }}
-              >
-                <option value="as">AS</option>
-                <option value="a2">A2</option>
-              </select>
-            </label>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Session title
-              <input className="input" value={qpTitle} onChange={(e) => setQpTitle(e.target.value)} />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Session date
-              <input className="input" type="date" value={qpDate} onChange={(e) => setQpDate(e.target.value)} />
-            </label>
-          </div>
-
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-            Syllabus chapter
-            <select className="input" value={qpChapterId} onChange={(e) => setQpChapterId(e.target.value)} required>
-              {eligibleQpChapters.length === 0 ? (
-                <option value="">No eligible chapters for this stage</option>
-              ) : (
-                eligibleQpChapters.map((ch) => (
-                  <option key={ch.id} value={ch.id}>
-                    Ch {ch.number}: {ch.title}
-                  </option>
-                ))
+                {breakdownEligibility?.editable ? 'Cancel' : 'Close'}
+              </button>
+              {breakdownEligibility?.editable && (
+                <button type="submit" className="btn btn-primary touch-target-btn" style={{ minHeight: 44 }}>
+                  Save breakdown
+                </button>
               )}
-            </select>
-          </label>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Question label
-              <input
-                className="input"
-                value={qpQuestionLabel}
-                onChange={(e) => setQpQuestionLabel(e.target.value)}
-              />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Marks obtained
-              <input
-                className="input"
-                type="number"
-                min={0}
-                step="0.5"
-                value={qpMarksObtained}
-                onChange={(e) => setQpMarksObtained(e.target.value)}
-                required
-              />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Marks available
-              <input
-                className="input"
-                type="number"
-                min={1}
-                step="0.5"
-                value={qpMarksAvailable}
-                onChange={(e) => setQpMarksAvailable(e.target.value)}
-                required
-              />
-            </label>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
-            <button
-              type="button"
-              className="btn btn-ghost touch-target-btn"
-              onClick={() => setPracticeModalOpen(false)}
-              style={{ minHeight: 44 }}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary touch-target-btn" style={{ minHeight: 44 }}>
-              Save practice to demo
-            </button>
-          </div>
-        </form>
+            </div>
+          </form>
+        )}
       </Dialog>
     </div>
   )

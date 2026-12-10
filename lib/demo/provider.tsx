@@ -10,8 +10,9 @@ import {
   type ReactNode,
 } from 'react'
 import type { CompleteMissionResult } from '@/lib/actions/dashboard'
+import type { TargetGrade } from '@/types'
 import type { NotesStatus, ReplaceMissionResult, UndoMissionResult } from '@/types/database'
-import type { PracticeCreateInput } from '@/types/practice-sessions'
+import type { PracticeCreateInput, PracticeUpdateInput } from '@/types/practice-sessions'
 import {
   demoCompleteMission,
   demoDeletePaper,
@@ -22,10 +23,13 @@ import {
   demoUndoMission,
   demoUpdateChapterConfidence,
   demoUpdateChapterNotes,
+  demoUpdatePaperQuestions,
+  demoUpdateQuestionPractice,
+  demoUpdateTargetGrade,
   type DemoFullPaperInput,
 } from './reducer'
 import { createDemoSeedState } from './seed'
-import { loadDemoState, resetDemoStorage, saveDemoState } from './storage'
+import { loadDemoState, resetDemoStorage, saveDemoState, validateDemoStateForPersistence } from './storage'
 import type { DemoState, DemoStorageStatus } from './types'
 
 export interface DemoContextValue {
@@ -43,6 +47,12 @@ export interface DemoContextValue {
   updateChapterConfidence: (chapterId: string, confidence: number | null) => void
   logFullPaper: (input: DemoFullPaperInput) => { paperId?: string; error?: string }
   logQuestionPractice: (input: PracticeCreateInput) => { sessionId?: string; error?: string }
+  updateQuestionPractice: (input: PracticeUpdateInput) => { error?: string }
+  updatePaperQuestions: (
+    paperId: string,
+    questions: { questionNumber?: string | null; chapterId: string; marksObtained: number; marksAvailable: number }[]
+  ) => { error?: string }
+  updateTargetGrade: (subjectId: string, grade: TargetGrade) => { error?: string }
   deletePaper: (paperId: string) => void
   deletePracticeSession: (sessionId: string) => void
   resetDemo: () => void
@@ -79,22 +89,33 @@ export function DemoProvider({
     setHydrated(true)
   }, [])
 
-  const commitState = useCallback((next: DemoState) => {
-    setState(next)
-    const writeStatus = saveDemoState(next)
-    setStorageStatus(writeStatus)
-    if (writeStatus === 'memory_fallback') {
-      setStatusMessage((prev) =>
-        prev ?? 'Browser session storage is unavailable; demo changes remain active in memory.'
-      )
-    }
-  }, [])
+  const commitState = useCallback(
+    (next: DemoState): { ok: true } | { ok: false; error: string } => {
+      const check = validateDemoStateForPersistence(next)
+      if (!check.ok) {
+        setStatusMessage(check.error)
+        return { ok: false, error: check.error }
+      }
+      setState(next)
+      const writeStatus = saveDemoState(next, check.serialized)
+      setStorageStatus(writeStatus)
+      if (writeStatus === 'memory_fallback') {
+        setStatusMessage((prev) =>
+          prev ?? 'Browser session storage is unavailable; demo changes remain active in memory.'
+        )
+      }
+      return { ok: true }
+    },
+    []
+  )
 
   const completeMission = useCallback(
     (missionId: string) => {
       const outcome = demoCompleteMission(state, missionId)
-      if (!outcome.error) commitState(outcome.nextState)
-      return { result: outcome.result, error: outcome.error }
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return { result: outcome.result }
     },
     [state, commitState]
   )
@@ -102,8 +123,10 @@ export function DemoProvider({
   const undoMission = useCallback(
     (missionId: string) => {
       const outcome = demoUndoMission(state, missionId)
-      if (!outcome.error) commitState(outcome.nextState)
-      return { result: outcome.result, error: outcome.error }
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return { result: outcome.result }
     },
     [state, commitState]
   )
@@ -111,8 +134,10 @@ export function DemoProvider({
   const replaceMission = useCallback(
     (missionId: string) => {
       const outcome = demoReplaceMission(state, missionId)
-      if (!outcome.error) commitState(outcome.nextState)
-      return { result: outcome.result, error: outcome.error }
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return { result: outcome.result }
     },
     [state, commitState]
   )
@@ -134,8 +159,10 @@ export function DemoProvider({
   const logFullPaper = useCallback(
     (input: DemoFullPaperInput) => {
       const outcome = demoLogFullPaper(state, input)
-      if (!outcome.error) commitState(outcome.nextState)
-      return { paperId: outcome.paperId, error: outcome.error }
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return { paperId: outcome.paperId }
     },
     [state, commitState]
   )
@@ -143,8 +170,46 @@ export function DemoProvider({
   const logQuestionPractice = useCallback(
     (input: PracticeCreateInput) => {
       const outcome = demoLogQuestionPractice(state, input)
-      if (!outcome.error) commitState(outcome.nextState)
-      return { sessionId: outcome.sessionId, error: outcome.error }
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return { sessionId: outcome.sessionId }
+    },
+    [state, commitState]
+  )
+
+  const updateQuestionPractice = useCallback(
+    (input: PracticeUpdateInput) => {
+      const outcome = demoUpdateQuestionPractice(state, input)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [state, commitState]
+  )
+
+  const updatePaperQuestions = useCallback(
+    (
+      paperId: string,
+      questions: { questionNumber?: string | null; chapterId: string; marksObtained: number; marksAvailable: number }[]
+    ) => {
+      const outcome = demoUpdatePaperQuestions(state, paperId, questions)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [state, commitState]
+  )
+
+  const updateTargetGrade = useCallback(
+    (subjectId: string, grade: TargetGrade) => {
+      const outcome = demoUpdateTargetGrade(state, subjectId, grade)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
     [state, commitState]
   )
@@ -210,6 +275,9 @@ export function DemoProvider({
       updateChapterConfidence,
       logFullPaper,
       logQuestionPractice,
+      updateQuestionPractice,
+      updatePaperQuestions,
+      updateTargetGrade,
       deletePaper,
       deletePracticeSession,
       resetDemo,
@@ -231,6 +299,9 @@ export function DemoProvider({
       updateChapterConfidence,
       logFullPaper,
       logQuestionPractice,
+      updateQuestionPractice,
+      updatePaperQuestions,
+      updateTargetGrade,
       deletePaper,
       deletePracticeSession,
       resetDemo,

@@ -616,6 +616,11 @@ export function createDemoSeedState(referenceDate = dateInTimeZone(new Date(), D
     papers,
     paperQuestions,
     practiceSessions,
+    targetGrades: {
+      'demo-subj-9709': 'A*',
+      'demo-subj-9702': 'A',
+      'demo-subj-9701': 'A',
+    },
     tourDismissed: false,
     tourStep: 0,
   }

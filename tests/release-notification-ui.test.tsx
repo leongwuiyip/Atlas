@@ -46,10 +46,10 @@ describe('Release Notification UI Component', () => {
     store.clear()
   })
 
-  it('renders v1.3.5 notice for user upgrading from v1.3.4 and records dismissal', async () => {
-    // 1. Set atlas_last_seen_release_version to 1.3.4
-    window.localStorage.setItem(STORAGE_KEY_LAST_SEEN_RELEASE, '1.3.4')
-    expect(window.localStorage.getItem(STORAGE_KEY_LAST_SEEN_RELEASE)).toBe('1.3.4')
+  it('renders v1.3.6 notice for user upgrading from v1.3.5 and records dismissal', async () => {
+    // 1. Set atlas_last_seen_release_version to 1.3.5
+    window.localStorage.setItem(STORAGE_KEY_LAST_SEEN_RELEASE, '1.3.5')
+    expect(window.localStorage.getItem(STORAGE_KEY_LAST_SEEN_RELEASE)).toBe('1.3.5')
 
     // 2. Render WhatsNewModal
     render(<WhatsNewModal />)
@@ -62,15 +62,15 @@ describe('Release Notification UI Component', () => {
     })
     expect(dialog).toBeDefined()
 
-    // 4. Verify Badge v1.3.5
+    // 4. Verify Badge v1.3.6
     const badge = screen.getByText(`v${CURRENT_RELEASE.version}`)
     expect(badge).toBeDefined()
-    expect(badge.textContent).toBe('v1.3.5')
+    expect(badge.textContent).toBe('v1.3.6')
 
     // 5. Verify Title
     const title = screen.getByText(CURRENT_RELEASE.title)
     expect(title).toBeDefined()
-    expect(title.textContent).toBe('Recruiter Guest Demo')
+    expect(title.textContent).toBe('Richer Guest Demo Workflows')
 
     // 6. Verify all three exact highlights
     for (const highlight of CURRENT_RELEASE.changes) {
@@ -83,8 +83,8 @@ describe('Release Notification UI Component', () => {
       fireEvent.click(dismissButton)
     })
 
-    // 8. Confirm that 1.3.5 is stored as the last-seen release
-    expect(window.localStorage.getItem(STORAGE_KEY_LAST_SEEN_RELEASE)).toBe('1.3.5')
+    // 8. Confirm that 1.3.6 is stored as the last-seen release
+    expect(window.localStorage.getItem(STORAGE_KEY_LAST_SEEN_RELEASE)).toBe('1.3.6')
 
     // 9. Confirm dialog is dismissed
     await waitFor(() => {
@@ -92,8 +92,8 @@ describe('Release Notification UI Component', () => {
     })
   })
 
-  it('does not open dialog when user has already dismissed v1.3.5', async () => {
-    window.localStorage.setItem(STORAGE_KEY_LAST_SEEN_RELEASE, '1.3.5')
+  it('does not open dialog when user has already dismissed v1.3.6', async () => {
+    window.localStorage.setItem(STORAGE_KEY_LAST_SEEN_RELEASE, '1.3.6')
     render(<WhatsNewModal />)
 
     // Wait short period to ensure setTimeout(0) resolves

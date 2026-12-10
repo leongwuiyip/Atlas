@@ -5,7 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.3.5] - 2026-12-09 (Local Release Candidate)
+## [1.3.6] - 2026-12-10
+
+### Added
+- **Demo Target-Grade Selection**: Visitors can change sample target grades (`A*`–`E`) per subject on `/demo/subjects/[subjectId]` using `TargetGradePicker` in isolated demo mode, persisted in `sessionStorage` and restored on **Reset demo**.
+- **Multi-Question Practice Logging & Editing**: `/demo/logs` now reuses `LogQuestionsModal` in explicit demo mode to add/remove multiple questions, validate chapters and source details, and reopen/edit existing demo question-practice sessions (with cancellation leaving state untouched).
+- **Full-Paper Question Breakdown**: Added an accessible **Question Breakdown** dialog on `/demo/logs` full-paper cards to inspect and edit chapter-level mark breakdowns validated against the paper's score, updating `/demo/stats` chapter accuracy immediately.
+- **v1.3.5 Session Compatibility**: `parseDemoState` (`DEMO_SCHEMA_VERSION = 2`) upgrades valid v1 (`v1.3.5`) saved browser sessions seamlessly without losing progress.
+
+### Limitations and boundaries
+- Release candidate for v1.3.6 (`codex/v1.3.6-recruiter-demo`); requires no database migrations or Production configuration changes.
+- Editable target grades in demo mode do not simulate the planned **Target-Grade Marks Planner** (Milestone 5), which remains excluded with zero invented Cambridge thresholds.
+- Subject enrollment, study-route and paper-combination changes, exam-date editing, full-paper header editing, paper stage re-tagging, and standalone `/past-papers/[paperId]` routes remain unavailable in demo mode.
+- Demo readiness remains a browser-local estimate modeled on the 35/25/40 weighting without direct PostgreSQL `compute_readiness_score` execution.
+- Requires no database migrations and no Production configuration changes.
+
+## [1.3.5] - 2026-12-09
 
 ### Added
 - Public `/demo` route tree (`/demo`, `/demo/subjects`, `/demo/subjects/[subjectId]`, `/demo/stats`, `/demo/logs`) and an **Explore demo** entry beside Google sign-in on `/login`.
@@ -19,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Demo components never import or invoke Supabase clients or production student-data mutations, and no demo records are transferred into real accounts.
 
 ### Limitations and boundaries
-- Local release candidate only; not committed, pushed, tagged, or deployed to Production.
+- Merged to `main` via PR #42 (`851395b`); requires no database migrations or Production configuration changes.
 - Milestone 5 (Target-Grade Marks Planner) is planned on this baseline and intentionally excluded; no Cambridge grade thresholds are simulated.
 - Subject enrollment, route/exam-date/target-grade editing, and Google Docs integration are disabled in demo mode.
 - Demo readiness is a browser-local estimate (not verified against a live PostgreSQL `compute_readiness_score` instance in this local release candidate).
