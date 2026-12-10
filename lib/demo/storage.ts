@@ -93,6 +93,7 @@ const PaperQuestionSchema = z.object({
   id: nonEmptyShortStr,
   paper_id: nonEmptyShortStr,
   subject_id: nonEmptyShortStr,
+  question_number: z.string().max(40).nullable().optional(),
   chapter_id: z.string().max(200).nullable(),
   chapter_ids: z.array(nonEmptyShortStr).max(20),
   marks_available: z.number().finite().gt(0).max(500),

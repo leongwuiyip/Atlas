@@ -123,6 +123,16 @@ export interface ChapterOption {
   stage?: string | null
 }
 
+export interface DemoPaperModalCatalogue {
+  subjects: RawSubject[]
+  enrollments: RawEnrollment[]
+  chaptersBySubject: Record<string, RawChapter[]>
+  papersBySubject: Record<string, RawSubjectPaper[]>
+  chapterPapersBySubject: Record<string, RawChapterPaper[]>
+  selectionsBySubject: Record<string, RawPaperSelection[]>
+  existingQuestionsByPaperId?: Record<string, QuestionInput[]>
+}
+
 // Keep the maximum as typed until submission so a student can replace 1 with
 // another value through an empty draft without weakening the saved mark rules.
 type QuestionDraft = Omit<QuestionInput, 'marksAvailable'> & { marksAvailable: string }
@@ -199,6 +209,9 @@ export function LogPaperModal({
   existingPaperId,
   existingPaper,
   preferredSubjectId,
+  demoMode = false,
+  demoCatalogue,
+  onSubmitDemo,
 }: {
   onSuccess?: () => void
   onClose: () => void
@@ -217,9 +230,12 @@ export function LogPaperModal({
     notes?: string
   }
   preferredSubjectId?: string | null
+  demoMode?: boolean
+  demoCatalogue?: DemoPaperModalCatalogue
+  onSubmitDemo?: (input: LogPaperInput) => Promise<{ error?: string }> | { error?: string }
 }) {
   const isEditing = !!existingPaperId
-  const supabase = useMemo(() => createClient(), [])
+  const supabase = useMemo(() => (demoMode ? null : createClient()), [demoMode])
   const localToday = dateInTimeZone(new Date(), timeZone)
   const currentYear = Number(localToday.slice(0, 4))
   const currentMonth = Number(localToday.slice(5, 7))
@@ -263,12 +279,39 @@ export function LogPaperModal({
   }, [subjectPaperId, paperNumber])
   const optionsSeqRef = useRef(0)
 
-  // Fetch enrolled subjects + route information on mount
+  // Fetch enrolled subjects + route information on mount (or read demo catalogue)
   useEffect(() => {
+    if (demoMode) {
+      if (!demoCatalogue) {
+        queueMicrotask(() => {
+          setOptionsError('Demo subject catalogue is unavailable.')
+          setOptionsLoading(false)
+        })
+        return
+      }
+      queueMicrotask(() => {
+        const rawEnrollments = demoCatalogue.enrollments
+        const subs = demoCatalogue.subjects
+        setEnrollments(rawEnrollments)
+        setSubjects(subs)
+        if (!isEditing && !userHasSelectedSubjectRef.current && !isInitializedRef.current) {
+          isInitializedRef.current = true
+          if (subs.length > 0) {
+            const matchingPreferred = preferredSubjectId ? subs.find(s => s.id === preferredSubjectId) : null
+            setSubjectId(matchingPreferred ? matchingPreferred.id : subs[0].id)
+          } else {
+            setSubjectId('')
+          }
+        }
+      })
+      return
+    }
+    if (!supabase) return
+    const client = supabase
     async function load() {
-      const { data: { user } } = await supabase.auth.getUser()
+      const { data: { user } } = await client.auth.getUser()
       if (!user) return
-      const { data } = await supabase
+      const { data } = await client
         .from('user_subjects')
         .select('*, subjects(id, name, code, color_hex)')
         .eq('user_id', user.id)
@@ -290,13 +333,34 @@ export function LogPaperModal({
       }
     }
     load()
-  }, [isEditing, preferredSubjectId, supabase])
+  }, [demoMode, demoCatalogue, isEditing, preferredSubjectId, supabase])
 
   // In edit mode, load existing questions
   useEffect(() => {
     if (!isEditing || !existingPaperId) return
+    if (demoMode) {
+      queueMicrotask(() => {
+        const demoExisting = demoCatalogue?.existingQuestionsByPaperId?.[existingPaperId]
+        if (demoExisting && demoExisting.length > 0) {
+          setQuestions(
+            demoExisting.map(q => ({
+              questionNumber: q.questionNumber,
+              chapterId: q.chapterId,
+              marksObtained: q.marksObtained,
+              marksAvailable: String(q.marksAvailable),
+            }))
+          )
+        } else {
+          setQuestions([{ questionNumber: '1', chapterId: null, marksObtained: 0, marksAvailable: '1' }])
+        }
+        setQuestionsLoading(false)
+      })
+      return
+    }
+    if (!supabase) return
+    const client = supabase
     async function loadQuestions() {
-      const { data } = await supabase
+      const { data } = await client
         .from('paper_question_attempts')
         .select('question_number, chapter_id, marks_obtained, marks_available')
         .eq('paper_id', existingPaperId)
@@ -317,7 +381,7 @@ export function LogPaperModal({
       setQuestionsLoading(false)
     }
     loadQuestions()
-  }, [existingPaperId, isEditing, supabase])
+  }, [demoMode, demoCatalogue, existingPaperId, isEditing, supabase])
 
   // Fetch chapters, subject_papers, and chapter_papers when subject changes
   useEffect(() => {
@@ -326,6 +390,11 @@ export function LogPaperModal({
 
     queueMicrotask(() => {
       if (!isCurrent) return
+      if (demoMode && !demoCatalogue) {
+        setOptionsLoading(false)
+        setOptionsError('Demo subject catalogue is unavailable.')
+        return
+      }
       if (!subjectId) {
         setOptionsLoading(false)
         setOptionsError(null)
@@ -337,25 +406,88 @@ export function LogPaperModal({
     })
 
     async function load() {
+      if (demoMode) {
+        if (!demoCatalogue) {
+          setOptionsError('Demo paper options are unavailable.')
+          setOptionsLoading(false)
+          return
+        }
+        const activeEnrollment = enrollments.find(e => e.subject_id === subjectId)
+        const chData = demoCatalogue.chaptersBySubject[subjectId] ?? []
+        const spData = demoCatalogue.papersBySubject[subjectId] ?? []
+        const cpData = demoCatalogue.chapterPapersBySubject[subjectId] ?? []
+        const selData = demoCatalogue.selectionsBySubject[subjectId] ?? []
+
+        setChapters(chData)
+        setChapterPapers(cpData)
+
+        const currentSubject = subjects.find(s => s.id === subjectId)
+        const isMVP = currentSubject?.code ? MVP_SUBJECT_CODES.has(currentSubject.code) : false
+        let availablePapers: RawSubjectPaper[] = []
+        if (isMVP && selData.length > 0) {
+          availablePapers = selData
+            .map(sel => {
+              const sp = spData.find(p => p.id === sel.subject_paper_id || p.paper_number === sel.paper_number)
+              return {
+                id: sel.subject_paper_id || sp?.id || '',
+                name: sp?.name || sel.component_name || `Paper ${sel.paper_number}`,
+                paper_number: sel.paper_number,
+                stage: (sel.stage || 'as') as 'as' | 'a2',
+              }
+            })
+            .filter(p => !(activeEnrollment?.current_stage === 'as' && p.stage === 'a2'))
+        }
+        setSubjectPapers(availablePapers)
+        if (isMVP) {
+          if (isEditing) {
+            const matched =
+              (existingPaper?.subjectPaperId ? availablePapers.find(p => p.id === existingPaper.subjectPaperId) : undefined) ||
+              (existingPaper?.paperNumber != null ? availablePapers.find(p => p.paper_number === existingPaper.paperNumber) : undefined)
+            if (matched) {
+              setSubjectPaperId(matched.id)
+              setPaperNumber(matched.paper_number)
+              setStage(matched.stage ?? 'as')
+            }
+          } else if (availablePapers.length > 0) {
+            const { subjectPaperId: currentPaperId, paperNumber: currentNum } = currentSelectionRef.current
+            const currentMatch =
+              (currentPaperId ? availablePapers.find(p => p.id === currentPaperId) : undefined) ||
+              (currentNum != null ? availablePapers.find(p => p.paper_number === currentNum) : undefined)
+            const chosen = currentMatch || availablePapers[0]
+            setSubjectPaperId(chosen.id)
+            setPaperNumber(chosen.paper_number)
+            setStage(chosen.stage ?? 'as')
+          } else {
+            setSubjectPaperId(null)
+          }
+        }
+        setOptionsLoading(false)
+        return
+      }
+      if (!supabase) {
+        setOptionsLoading(false)
+        return
+      }
+      const client = supabase
       try {
         const activeEnrollment = enrollments.find(e => e.subject_id === subjectId)
         const [chRes, spRes, cpRes, selRes] = await Promise.all([
-          supabase
+          client
             .from('chapters')
             .select('id, title, component, number, stage')
             .eq('subject_id', subjectId)
             .eq('is_active', true)
             .order('component', { ascending: true, nullsFirst: false })
             .order('number',    { ascending: true }),
-          supabase
+          client
             .from('subject_papers')
             .select('id, name, paper_number')
             .eq('subject_id', subjectId)
             .order('paper_number', { ascending: true }),
-          supabase
+          client
             .from('chapter_papers')
             .select('chapter_id, subject_paper_id'),
-          supabase
+          client
             .from('subject_paper_selections')
             .select('subject_paper_id, paper_number, stage, component_name')
             .eq('user_subject_id', activeEnrollment?.id ?? ''),
@@ -431,7 +563,7 @@ export function LogPaperModal({
     return () => {
       isCurrent = false
     }
-  }, [subjectId, enrollments, isEditing, existingPaper, subjects, supabase, retryCount])
+  }, [demoMode, demoCatalogue, subjectId, enrollments, isEditing, existingPaper, subjects, supabase, retryCount])
 
   // Current subject check
   const activeSubject = subjects.find(s => s.id === subjectId)
@@ -518,7 +650,6 @@ export function LogPaperModal({
       if (q.marksObtained < 0)     { setSubmitError(`Q${i + 1}: marks cannot be negative`); return }
       if (q.marksObtained > Number(q.marksAvailable)) { setSubmitError(`Q${i + 1}: marks obtained exceeds max marks`); return }
     }
-    setLoading(true)
     const input: LogPaperInput = {
       subjectId,
       subjectPaperId: subjectPaperId || undefined,
@@ -532,6 +663,25 @@ export function LogPaperModal({
       notes: notes || undefined,
       questions: questions.map(q => ({ ...q, marksAvailable: Number(q.marksAvailable) })),
     }
+    if (demoMode) {
+      if (!demoCatalogue || !onSubmitDemo) {
+        setSubmitError('Demo submission handler is unavailable.')
+        return
+      }
+      setLoading(true)
+      try {
+        const result = await onSubmitDemo(input)
+        setLoading(false)
+        if (result?.error) { setSubmitError(result.error); return }
+        setStep(3)
+        setTimeout(() => onSuccess?.(), 1500)
+      } catch {
+        setLoading(false)
+        setSubmitError('Unable to save demo paper right now. Your entries are still here.')
+      }
+      return
+    }
+    setLoading(true)
     const { error } = isEditing && existingPaperId
       ? await updatePaper(existingPaperId, input)
       : await logPaper(input)
@@ -564,12 +714,12 @@ export function LogPaperModal({
         overflow: 'hidden',
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0, flex: 1 }}>
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--border-subtle)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'var(--space-4) var(--space-6)', paddingRight: 56, borderBottom: '1px solid var(--border-subtle)' }}>
           <div>
             <h2 id="log-paper-dialog-title" style={{ margin: 0, fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-              {step === 3 ? 'Paper Logged!' : isEditing ? 'Edit Past Paper' : 'Log Past Paper'}
+              {step === 3 ? 'Paper Logged!' : isEditing ? 'Edit Past Paper' : demoMode ? 'Log Past Paper (Demo)' : 'Log Past Paper'}
             </h2>
             {step < 3 && (
               <p id="log-paper-dialog-desc" style={{ margin: '2px 0 0', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
@@ -624,7 +774,7 @@ export function LogPaperModal({
 
         {/* Step 1: Paper metadata */}
         {step === 1 && (
-          <div style={{ padding: 'var(--space-6)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ padding: 'clamp(16px, 4vw, 24px)', overflowY: 'auto', minHeight: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             {/* Subject selector */}
             <div>
               <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Subject</label>
@@ -688,6 +838,7 @@ export function LogPaperModal({
               {isMVP ? (
                   <select
                     className="input"
+                    aria-label="Paper"
                     value={subjectPaperId || ''}
                     disabled={subjectPapers.length === 0}
                     onChange={e => {
@@ -709,7 +860,7 @@ export function LogPaperModal({
                     ))}
                   </select>
                 ) : (
-                  <select className="input" value={paperNumber} onChange={e => setPaperNumber(parseInt(e.target.value))} style={{ width: '100%' }}>
+                  <select className="input" aria-label="Paper" value={paperNumber} onChange={e => setPaperNumber(parseInt(e.target.value))} style={{ width: '100%' }}>
                     {[1,2,3,4,5,6].map(n => <option key={n} value={n}>Paper {n}</option>)}
                   </select>
                 )}
@@ -719,13 +870,13 @@ export function LogPaperModal({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
                 <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Variant</label>
-                <select className="input" value={variant} onChange={e => setVariant(parseInt(e.target.value))} style={{ width: '100%' }}>
+                <select className="input" aria-label="Variant" value={variant} onChange={e => setVariant(parseInt(e.target.value))} style={{ width: '100%' }}>
                   {[1,2,3].map(n => <option key={n} value={n}>Variant {n}</option>)}
                 </select>
               </div>
               <div>
                 <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Year</label>
-                <input type="number" className="input" value={year}
+                <input type="number" className="input" aria-label="Year" value={year}
                   min={1990} max={currentYear}
                   onChange={e => {
                     const v = Math.min(parseInt(e.target.value) || currentYear, currentYear)
@@ -768,13 +919,13 @@ export function LogPaperModal({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
                 <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Date Attempted</label>
-                <input type="date" className="input" value={attemptedAt}
+                <input type="date" className="input" aria-label="Date Attempted" value={attemptedAt}
                   max={localToday}
                   onChange={e => setAttemptedAt(e.target.value)} style={{ width: '100%' }} />
               </div>
               <div>
                 <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Time Taken (mins)</label>
-                <input type="number" className="input" min={1} value={timeTaken}
+                <input type="number" className="input" aria-label="Time Taken (mins)" min={1} value={timeTaken}
                   onChange={e => setTimeTaken(e.target.value)} placeholder="Optional" style={{ width: '100%' }} />
               </div>
             </div>
@@ -782,7 +933,7 @@ export function LogPaperModal({
             {/* Notes */}
             <div>
               <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Notes</label>
-              <textarea className="input" value={notes} onChange={e => setNotes(e.target.value)}
+              <textarea className="input" aria-label="Notes" value={notes} onChange={e => setNotes(e.target.value)}
                 placeholder="Optional — e.g. timed, skipped Q4"
                 style={{ width: '100%', minHeight: 68, padding: '10px 14px', resize: 'vertical' }} />
             </div>
@@ -804,7 +955,7 @@ export function LogPaperModal({
 
         {/* ── Step 2: Questions ──────────────────────────────────────────── */}
         {step === 2 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ padding: 'clamp(16px, 4vw, 24px)', overflowY: 'auto', minHeight: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             <div>
               <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.5rem', fontWeight: 700 }}>Questions</h2>
               <p style={{ margin: '4px 0 0', fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
@@ -824,43 +975,43 @@ export function LogPaperModal({
             </div>
 
             {/* Column headers */}
-            <div style={{ display: 'grid', gridTemplateColumns: '40px 1fr 46px 6px 46px 44px', gap: 4, padding: '0 2px' }}>
+            <div className="paper-question-headers">
               {['Q#', 'Chapter', 'Got', '', 'Max', ''].map((h, i) => (
                 <div key={i} style={{ fontSize: '0.6875rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</div>
               ))}
             </div>
 
             {/* Question rows */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {questions.map((q, i) => {
                 const maximumInvalid = !validMaximum(q.marksAvailable)
                 const overMax = !maximumInvalid && q.marksObtained > Number(q.marksAvailable)
                 return (
-                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '40px 1fr 46px 6px 46px 44px', gap: 4, alignItems: 'center' }}>
-                    <input className="input" placeholder="1a" value={q.questionNumber}
+                  <div key={i} className="paper-question-row">
+                    <input className="input paper-question-qnum" placeholder="1a" value={q.questionNumber}
                       onChange={e => updateQuestion(i, 'questionNumber', e.target.value)}
                       aria-label={`Question ${i + 1} number`}
                       style={{ height: 44, minHeight: 44, padding: '0 4px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.8125rem' }} />
 
-                    <select className="input" value={q.chapterId || ''}
+                    <select className="input paper-question-chapter" value={q.chapterId || ''}
                       onChange={e => updateQuestion(i, 'chapterId', e.target.value || null)}
                       aria-label={`Question ${i + 1} chapter`}
-                      style={{ height: 44, minHeight: 44, padding: '0 4px', fontSize: '0.75rem', minWidth: 0 }}>
+                      style={{ height: 44, minHeight: 44, padding: '0 6px', fontSize: '0.75rem', minWidth: 0 }}>
                       <option value="">— chapter —</option>
                       {filteredChapters.map(c => (
                         <option key={c.id} value={c.id}>{c.title}</option>
                       ))}
                     </select>
 
-                    <input type="number" className="input" min={0} max={maximumInvalid ? undefined : Number(q.marksAvailable)}
+                    <input type="number" className="input paper-question-got" min={0} max={maximumInvalid ? undefined : Number(q.marksAvailable)}
                       value={q.marksObtained === 0 ? '' : q.marksObtained} placeholder="0"
                       onChange={e => updateQuestion(i, 'marksObtained', e.target.value)}
                       aria-label={`Question ${i + 1} marks obtained`}
                       style={{ height: 44, minHeight: 44, padding: '0 4px', textAlign: 'center', fontSize: '0.8125rem', borderColor: overMax ? 'var(--danger)' : undefined }} />
 
-                    <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.75rem' }}>/</div>
+                    <div className="paper-question-slash" style={{ color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.75rem' }}>/</div>
 
-                    <input type="number" className="input" min={1} step={1} required
+                    <input type="number" className="input paper-question-max" min={1} step={1} required
                       value={q.marksAvailable}
                       onChange={e => updateQuestion(i, 'marksAvailable', e.target.value)}
                       aria-label={`Question ${i + 1} marks available`}
@@ -868,7 +1019,7 @@ export function LogPaperModal({
                       aria-describedby={maximumInvalid ? `paper-question-${i}-max-error` : undefined}
                       style={{ height: 44, minHeight: 44, padding: '0 4px', textAlign: 'center', fontSize: '0.8125rem', borderColor: maximumInvalid ? 'var(--danger)' : undefined }} />
 
-                    <button type="button" className="btn btn-ghost" onClick={() => removeQuestion(i)} disabled={questions.length === 1}
+                    <button type="button" className="btn btn-ghost paper-question-remove" onClick={() => removeQuestion(i)} disabled={questions.length === 1}
                       aria-label={`Remove question ${i + 1}`}
                       style={{ height: 44, width: 44, minWidth: 44, minHeight: 44, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--danger)', opacity: questions.length === 1 ? 0.2 : 1 }}>
                       <Trash2 size={16} />

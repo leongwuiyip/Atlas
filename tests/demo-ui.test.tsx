@@ -46,8 +46,28 @@ vi.mock('@/lib/actions/practice-sessions', () => ({
   updatePracticeSession: (...args: unknown[]) => mockUpdatePracticeSession(...args),
 }))
 
+const mockLogPaper = vi.fn().mockResolvedValue({ paperId: 'prod-paper-1' })
+const mockUpdatePaper = vi.fn().mockResolvedValue({})
+vi.mock('@/lib/actions/papers', () => ({
+  logPaper: (...args: unknown[]) => mockLogPaper(...args),
+  updatePaper: (...args: unknown[]) => mockUpdatePaper(...args),
+}))
+
+const mockCreateBrowserClient = vi.fn(() => {
+  throw new Error('Demo mode must never instantiate Supabase client')
+})
+vi.mock('@/lib/supabase/client', () => ({
+  createClient: () => mockCreateBrowserClient(),
+}))
+
+const mockInvalidateSessionCache = vi.fn()
+vi.mock('@/lib/session-cache', () => ({
+  invalidateSessionCache: (...args: unknown[]) => mockInvalidateSessionCache(...args),
+}))
+
 import LoginPage from '@/app/(auth)/login/page'
 import SubjectReadinessList from '@/components/dashboard/subject-readiness-list'
+import { LogPaperModal } from '@/components/papers/log-paper-modal'
 import { LogQuestionsModal } from '@/components/papers/log-questions-modal'
 import TargetGradePicker from '@/components/subjects/target-grade-picker'
 import { buildDemoCatalogue, createDemoSeedState } from '@/lib/demo/seed'
@@ -768,9 +788,13 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     expect(
       loadDemoState().state.paperQuestions.find((q) => q.paper_id === 'p-stale-ch')?.chapter_id
     ).toBe('demo-ch-9709-2')
+    expect(mockLogPaper).not.toHaveBeenCalled()
+    expect(mockUpdatePaper).not.toHaveBeenCalled()
+    expect(mockCreateBrowserClient).not.toHaveBeenCalled()
+    expect(mockInvalidateSessionCache).not.toHaveBeenCalled()
   })
 
-  it('initializes Log Full Paper with coherent stage, paper, and code defaults and updates them on subject/stage/paper changes', async () => {
+  it('uses shared 2-step LogPaperModal in demoMode, keeps paper/stage/code coherent, updates chapter analytics from question marks only, and never calls server actions', async () => {
     render(
       <DemoProvider initialSeedDate="2026-12-10">
         <DemoLogsView />
@@ -781,47 +805,222 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     fireEvent.click(await screen.findByRole('button', { name: /log full paper/i }))
     const dlg = await screen.findByRole('dialog')
 
-    // Initial Mathematics (9709) defaults to A2 + Paper 3 (Pure 3) + 9709/32/M/J/25
+    // Misleading "Primary chapter focus" control is removed
+    expect(within(dlg).queryByText(/primary chapter focus/i)).toBeNull()
+
+    const nextBtn = within(dlg).getByRole('button', { name: /Next → Add Questions/i }) as HTMLButtonElement
+    await waitFor(() => expect(nextBtn.disabled).toBe(false))
+
     const subjectSel = within(dlg).getByLabelText(/^Subject$/i) as HTMLSelectElement
-    const stageSel = within(dlg).getByLabelText(/^Stage$/i) as HTMLSelectElement
-    const paperSel = within(dlg).getByLabelText(/^Paper component$/i) as HTMLSelectElement
+    const paperSel = within(dlg).getByLabelText(/^Paper$/i) as HTMLSelectElement
     const variantSel = within(dlg).getByLabelText(/^Variant$/i) as HTMLSelectElement
     const yearInput = within(dlg).getByLabelText(/^Year$/i) as HTMLInputElement
-    const sessionSel = within(dlg).getByLabelText(/^Session$/i) as HTMLSelectElement
-    const codeInput = within(dlg).getByLabelText(/^Paper code$/i) as HTMLInputElement
 
+    // Initial Mathematics (9709) defaults to first selection (P1: Pure 1 (AS))
     expect(subjectSel.value).toBe('demo-subj-9709')
-    expect(stageSel.value).toBe('a2')
-    expect(paperSel.value).toBe('demo-sp-9709-p3')
-    expect(variantSel.value).toBe('2')
-    expect(codeInput.value).toBe('9709/32/M/J/25')
+    expect(Array.from(paperSel.querySelectorAll('option')).map((o) => o.value)).toEqual([
+      'demo-sp-9709-p1',
+      'demo-sp-9709-p5',
+      'demo-sp-9709-p3',
+      'demo-sp-9709-p4',
+    ])
+    expect(within(dlg).getByText('9709/11/Oct/Nov/26')).toBeTruthy()
 
-    // Changing Year, Session, and Variant updates the derived Paper code immediately
+    // Changing Year, Session, and Variant updates Paper Code Preview immediately
     fireEvent.change(yearInput, { target: { value: '2023' } })
-    fireEvent.change(sessionSel, { target: { value: 'oct_nov' } })
+    fireEvent.click(within(dlg).getByRole('button', { name: 'May/Jun' }))
     fireEvent.change(variantSel, { target: { value: '3' } })
-    expect(codeInput.value).toBe('9709/33/O/N/23')
+    expect(within(dlg).getByText('9709/13/May/Jun/23')).toBeTruthy()
 
-    // Switching stage to AS updates paper choices to Pure 1 / Statistics 1 and code to 9709/13/O/N/23
-    fireEvent.change(stageSel, { target: { value: 'as' } })
-    expect(paperSel.value).toBe('demo-sp-9709-p1')
-    expect(codeInput.value).toBe('9709/13/O/N/23')
-    const asPaperOptions = Array.from(paperSel.querySelectorAll('option')).map((o) => o.value)
-    expect(asPaperOptions).toEqual(['demo-sp-9709-p1', 'demo-sp-9709-p5'])
-
-    // Switching subject to Physics (9702) locks stage to AS only and updates code to 9702/13/O/N/23
+    // Switching subject to Physics (9702) filters out locked A2 papers (only P1 and P2 AS available)
     fireEvent.change(subjectSel, { target: { value: 'demo-subj-9702' } })
-    expect(stageSel.value).toBe('as')
-    expect(Array.from(stageSel.querySelectorAll('option')).map((o) => o.value)).toEqual(['as'])
-    expect(within(dlg).getByText(/A2 is locked for Physics/i)).toBeTruthy()
-    expect(codeInput.value).toBe('9702/13/O/N/23')
-
-    // Submit valid Physics paper and confirm derived paper code & count increment
-    fireEvent.click(within(dlg).getByRole('button', { name: /save paper to demo/i }))
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).toBeNull()
-      expect(screen.getByRole('tab', { name: /Full papers \(5\)/i })).toBeTruthy()
-      expect(screen.getByText('9702/13/O/N/23')).toBeTruthy()
+      expect(Array.from(paperSel.querySelectorAll('option')).map((o) => o.value)).toEqual([
+        'demo-sp-9702-p1',
+        'demo-sp-9702-p2',
+      ])
     })
+    expect(within(dlg).getByText('9702/13/May/Jun/23')).toBeTruthy()
+
+    // Advance to Step 2 (Question Breakdown)
+    fireEvent.click(nextBtn)
+    expect(await within(dlg).findByRole('heading', { name: 'Questions' })).toBeTruthy()
+
+    // Chapter options are filtered to Physics Paper 1 (AS chapters only, not A2 chapters)
+    const q1Chapter = within(dlg).getByLabelText('Question 1 chapter') as HTMLSelectElement
+    const q1ChapterValues = Array.from(q1Chapter.querySelectorAll('option')).map((o) => o.value)
+    expect(q1ChapterValues).toContain('demo-ch-9702-1')
+    expect(q1ChapterValues).not.toContain('demo-ch-9702-4')
+
+    // Log Q1 mapped to Physical Quantities & Units (8/10) and Q2 unmapped (7/10) -> paper total 15/20
+    fireEvent.change(q1Chapter, { target: { value: 'demo-ch-9702-1' } })
+    fireEvent.change(within(dlg).getByLabelText('Question 1 marks available'), { target: { value: '10' } })
+    fireEvent.change(within(dlg).getByLabelText('Question 1 marks obtained'), { target: { value: '8' } })
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Add Question' }))
+    fireEvent.change(within(dlg).getByLabelText('Question 2 marks available'), { target: { value: '10' } })
+    fireEvent.change(within(dlg).getByLabelText('Question 2 marks obtained'), { target: { value: '7' } })
+
+    expect(within(dlg).getByText('75.0%')).toBeTruthy()
+
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save Paper' }))
+
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(screen.getByRole('tab', { name: /Full papers \(5\)/i })).toBeTruthy()
+        expect(screen.getByText('9702/13/M/J/23')).toBeTruthy()
+      },
+      { timeout: 3000 }
+    )
+
+    // Verify demo isolation: zero Supabase client instantiations or server action calls
+    expect(mockCreateBrowserClient).not.toHaveBeenCalled()
+    expect(mockLogPaper).not.toHaveBeenCalled()
+    expect(mockUpdatePaper).not.toHaveBeenCalled()
+    expect(mockInvalidateSessionCache).not.toHaveBeenCalled()
+
+    // Verify chapter analytics updated ONLY by Q1's 8/10 (16/20 seed + 8/10 = 24/30, not the entire 15/20 paper total)
+    const physicsLinks = screen.getAllByRole('link', { name: 'Physics' })
+    fireEvent.click(physicsLinks[physicsLinks.length - 1])
+    await waitFor(() => {
+      expect(screen.getByText(/24\/30 marks/)).toBeTruthy()
+    })
+  })
+
+  it('persists question numbers like 2(a) across creation, reload, and breakdown editing without inferring missing labels', async () => {
+    const { unmount } = render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoLogsView />
+      </DemoProvider>
+    )
+
+    // 1. Existing seeded paper without question_number shows empty input (Unlabeled), never inferred
+    fireEvent.click(await screen.findByRole('button', { name: /Question breakdown for 9709\/12\/M\/J\/24/i }))
+    const legacyDlg = await screen.findByRole('dialog')
+    const legacyQInput = within(legacyDlg).getByLabelText('Breakdown row 1 question number') as HTMLInputElement
+    expect(legacyQInput.value).toBe('')
+    expect(legacyQInput.placeholder).toBe('Unlabeled')
+    fireEvent.click(within(legacyDlg).getByRole('button', { name: /Cancel/i }))
+
+    // 2. Log a new paper with labelled questions 2(a) and 2(b)
+    fireEvent.click(screen.getByRole('button', { name: /log full paper/i }))
+    const paperDlg = await screen.findByRole('dialog')
+    const nextBtn = within(paperDlg).getByRole('button', { name: /Next → Add Questions/i }) as HTMLButtonElement
+    await waitFor(() => expect(nextBtn.disabled).toBe(false))
+    fireEvent.click(nextBtn)
+
+    expect(await within(paperDlg).findByRole('heading', { name: 'Questions' })).toBeTruthy()
+    fireEvent.change(within(paperDlg).getByLabelText('Question 1 number'), { target: { value: '2(a)' } })
+    fireEvent.change(within(paperDlg).getByLabelText('Question 1 chapter'), { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(within(paperDlg).getByLabelText('Question 1 marks available'), { target: { value: '10' } })
+    fireEvent.change(within(paperDlg).getByLabelText('Question 1 marks obtained'), { target: { value: '8' } })
+
+    fireEvent.click(within(paperDlg).getByRole('button', { name: 'Add Question' }))
+    fireEvent.change(within(paperDlg).getByLabelText('Question 2 number'), { target: { value: '2(b)' } })
+    fireEvent.change(within(paperDlg).getByLabelText('Question 2 chapter'), { target: { value: 'demo-ch-9709-2' } })
+    fireEvent.change(within(paperDlg).getByLabelText('Question 2 marks available'), { target: { value: '10' } })
+    fireEvent.change(within(paperDlg).getByLabelText('Question 2 marks obtained'), { target: { value: '7' } })
+
+    fireEvent.click(within(paperDlg).getByRole('button', { name: 'Save Paper' }))
+
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(screen.getByRole('tab', { name: /Full papers \(5\)/i })).toBeTruthy()
+      },
+      { timeout: 3000 }
+    )
+
+    // 3. Simulate reload by unmounting and remounting DemoProvider from sessionStorage
+    unmount()
+    render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoLogsView />
+      </DemoProvider>
+    )
+
+    // Open Breakdown on the newly logged paper (9709/11/O/N/26) and verify labels persisted
+    fireEvent.click(await screen.findByRole('button', { name: /Question breakdown for 9709\/11\/O\/N\/26/i }))
+    const bdDlg = await screen.findByRole('dialog')
+    const q1Input = within(bdDlg).getByLabelText('Breakdown row 1 question number') as HTMLInputElement
+    const q2Input = within(bdDlg).getByLabelText('Breakdown row 2 question number') as HTMLInputElement
+    expect(q1Input.value).toBe('2(a)')
+    expect(q2Input.value).toBe('2(b)')
+
+    // Cancel after editing preserves original values
+    fireEvent.change(q1Input, { target: { value: '99' } })
+    fireEvent.click(within(bdDlg).getByRole('button', { name: /Cancel/i }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Question breakdown for 9709\/11\/O\/N\/26/i }))
+    const bdDlg2 = await screen.findByRole('dialog')
+    expect((within(bdDlg2).getByLabelText('Breakdown row 1 question number') as HTMLInputElement).value).toBe('2(a)')
+
+    // Edit marks while preserving 2(a) and 2(b), then save and verify reload
+    fireEvent.change(within(bdDlg2).getByLabelText('Breakdown row 1 obtained marks'), { target: { value: '9' } })
+    fireEvent.change(within(bdDlg2).getByLabelText('Breakdown row 2 obtained marks'), { target: { value: '6' } })
+    fireEvent.click(within(bdDlg2).getByRole('button', { name: /Save breakdown/i }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Question breakdown for 9709\/11\/O\/N\/26/i }))
+    const bdDlg3 = await screen.findByRole('dialog')
+    expect((within(bdDlg3).getByLabelText('Breakdown row 1 question number') as HTMLInputElement).value).toBe('2(a)')
+    expect((within(bdDlg3).getByLabelText('Breakdown row 2 question number') as HTMLInputElement).value).toBe('2(b)')
+    expect((within(bdDlg3).getByLabelText('Breakdown row 1 obtained marks') as HTMLInputElement).value).toBe('9')
+
+    expect(mockCreateBrowserClient).not.toHaveBeenCalled()
+    expect(mockLogPaper).not.toHaveBeenCalled()
+    expect(mockUpdatePaper).not.toHaveBeenCalled()
+  })
+
+  it('fails closed in LogPaperModal demoMode when adapter or callback is missing or fails', async () => {
+    // 1. Missing demoCatalogue
+    const { unmount } = render(
+      <LogPaperModal timeZone="UTC" demoMode onClose={vi.fn()} onSubmitDemo={vi.fn()} />
+    )
+    expect(await screen.findByText('Unable to load paper options')).toBeTruthy()
+    expect(mockCreateBrowserClient).not.toHaveBeenCalled()
+    unmount()
+
+    // 2. Missing onSubmitDemo
+    const bundles = buildDemoCatalogue('2026-12-10')
+    const { buildDemoPaperModalCatalogue } = await import('@/lib/demo/selectors')
+    const demoCatalogue = buildDemoPaperModalCatalogue(bundles)
+
+    const { unmount: unmount2 } = render(
+      <LogPaperModal
+        timeZone="UTC"
+        demoMode
+        demoCatalogue={demoCatalogue}
+        onClose={vi.fn()}
+      />
+    )
+    const nextBtn = await screen.findByRole('button', { name: /Next → Add Questions/i })
+    await waitFor(() => expect((nextBtn as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(nextBtn)
+    fireEvent.click(await screen.findByRole('button', { name: 'Save Paper' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Demo submission handler is unavailable/i)
+    expect(mockLogPaper).not.toHaveBeenCalled()
+    expect(mockUpdatePaper).not.toHaveBeenCalled()
+    expect(mockCreateBrowserClient).not.toHaveBeenCalled()
+    unmount2()
+
+    // 3. Failing onSubmitDemo
+    render(
+      <LogPaperModal
+        timeZone="UTC"
+        demoMode
+        demoCatalogue={demoCatalogue}
+        onSubmitDemo={() => ({ error: 'Simulated demo adapter failure' })}
+        onClose={vi.fn()}
+      />
+    )
+    const nextBtn3 = await screen.findByRole('button', { name: /Next → Add Questions/i })
+    await waitFor(() => expect((nextBtn3 as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(nextBtn3)
+    fireEvent.click(await screen.findByRole('button', { name: 'Save Paper' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Simulated demo adapter failure/i)
+    expect(mockLogPaper).not.toHaveBeenCalled()
+    expect(mockCreateBrowserClient).not.toHaveBeenCalled()
   })
 })

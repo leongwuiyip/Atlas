@@ -345,17 +345,55 @@ export function demoLogFullPaper(
     }
   }
 
-  const taggedQuestions = input.questions.filter(
-    (q) => q.marksAvailable > 0 && q.marksObtained >= 0 && q.marksObtained <= q.marksAvailable
-  )
-  if (taggedQuestions.some((q) => q.chapterId !== null)) {
+  if (input.questions.length > 0) {
     const eligibleIds = new Set(
       eligiblePracticeChapterIds(bundle.routeContext, input.stage, resolvedPaper.id)
     )
-    if (taggedQuestions.some((q) => q.chapterId !== null && !eligibleIds.has(q.chapterId))) {
+    let sumObtained = 0
+    let sumAvailable = 0
+
+    for (let i = 0; i < input.questions.length; i += 1) {
+      const q = input.questions[i]
+      if (!q.questionNumber || !q.questionNumber.trim()) {
+        return { nextState: state, error: `Q${i + 1}: question number is required.` }
+      }
+      if (q.questionNumber.trim().length > 40) {
+        return { nextState: state, error: `Q${i + 1}: question number must be 40 characters or fewer.` }
+      }
+      if (!Number.isFinite(q.marksAvailable) || q.marksAvailable <= 0) {
+        return { nextState: state, error: `Q${i + 1}: max marks must be greater than 0.` }
+      }
+      if (!Number.isFinite(q.marksObtained) || q.marksObtained < 0 || q.marksObtained > q.marksAvailable) {
+        return { nextState: state, error: `Q${i + 1}: marks obtained must be between 0 and max marks.` }
+      }
+      if (q.chapterId !== null && !eligibleIds.has(q.chapterId)) {
+        return {
+          nextState: state,
+          error: 'Selected chapter is not eligible for this paper and stage.',
+        }
+      }
+      sumObtained += q.marksObtained
+      sumAvailable += q.marksAvailable
+    }
+
+    if (sumAvailable > input.scoreMax) {
       return {
         nextState: state,
-        error: 'Selected chapter is not eligible for this paper and stage.',
+        error: `Question available marks (${sumAvailable}) cannot exceed paper maximum (${input.scoreMax}).`,
+      }
+    }
+    if (sumObtained > input.scoreRaw) {
+      return {
+        nextState: state,
+        error: `Question obtained marks (${sumObtained}) cannot exceed paper score (${input.scoreRaw}).`,
+      }
+    }
+    const remainingAvailable = input.scoreMax - sumAvailable
+    const remainingObtained = input.scoreRaw - sumObtained
+    if (remainingObtained > remainingAvailable) {
+      return {
+        nextState: state,
+        error: `Remaining untagged marks (${remainingObtained}/${remainingAvailable}) cannot exceed remaining available marks.`,
       }
     }
   }
@@ -393,6 +431,7 @@ export function demoLogFullPaper(
       id: makeId('demo-pq'),
       paper_id: paperId,
       subject_id: input.subjectId,
+      question_number: q.questionNumber.trim(),
       chapter_id: q.chapterId,
       chapter_ids: q.chapterId ? [q.chapterId] : [],
       marks_obtained: q.marksObtained,
@@ -687,6 +726,7 @@ export function demoUpdatePaperQuestions(
   state: DemoState,
   paperId: string,
   questions: {
+    questionNumber?: string | null
     chapterId: string
     marksObtained: number
     marksAvailable: number
@@ -714,6 +754,9 @@ export function demoUpdatePaperQuestions(
 
   for (let i = 0; i < questions.length; i += 1) {
     const q = questions[i]
+    if (q.questionNumber && q.questionNumber.trim().length > 40) {
+      return { nextState: state, error: `Question ${i + 1}: question number must be 40 characters or fewer.` }
+    }
     if (!q.chapterId || !validChapterIds.has(q.chapterId)) {
       return {
         nextState: state,
@@ -758,6 +801,7 @@ export function demoUpdatePaperQuestions(
     id: makeId('demo-pq'),
     paper_id: paper.id,
     subject_id: paper.subject_id,
+    question_number: q.questionNumber?.trim() ? q.questionNumber.trim() : null,
     chapter_id: q.chapterId,
     chapter_ids: [q.chapterId],
     marks_obtained: q.marksObtained,

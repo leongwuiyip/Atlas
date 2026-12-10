@@ -38,6 +38,7 @@ export interface DemoStreak {
 export interface DemoPaperQuestion extends PaperQuestionEvidence {
   paper_id: string
   subject_id: string
+  question_number?: string | null
 }
 
 export interface DemoChapterProgress {

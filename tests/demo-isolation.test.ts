@@ -888,4 +888,105 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       expect(okRes.nextState.papers[0].paper_code).toBe(`9709/3${v}/F/M/24`)
     }
   })
+
+  it('validates question rows and partial/complete breakdown invariants in demoLogFullPaper', () => {
+    const seed = createDemoSeedState('2026-12-10')
+
+    // Rejects empty question number
+    const emptyQ = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9709',
+      stage: 'as',
+      subjectPaperId: 'demo-sp-9709-p1',
+      paperNumber: 1,
+      variant: 1,
+      paperCode: '9709/11/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 10,
+      scoreMax: 10,
+      timeTakenMins: 15,
+      notes: null,
+      questions: [{ questionNumber: ' ', chapterId: 'demo-ch-9709-1', marksObtained: 10, marksAvailable: 10 }],
+    })
+    expect(emptyQ.error).toMatch(/question number is required/i)
+    expect(emptyQ.nextState).toBe(seed)
+
+    // Rejects impossible remainder (72/75 paper with 5/10 tagged -> 67/65 remaining)
+    const impossible = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9709',
+      stage: 'as',
+      subjectPaperId: 'demo-sp-9709-p1',
+      paperNumber: 1,
+      variant: 1,
+      paperCode: '9709/11/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 72,
+      scoreMax: 75,
+      timeTakenMins: 75,
+      notes: null,
+      questions: [{ questionNumber: '1', chapterId: 'demo-ch-9709-1', marksObtained: 5, marksAvailable: 10 }],
+    })
+    expect(impossible.error).toMatch(/cannot exceed remaining available marks/i)
+    expect(impossible.nextState).toBe(seed)
+  })
+
+  it('persists question_number labels like 2(a) across demoLogFullPaper, reload, and demoUpdatePaperQuestions while keeping missing labels null on old v1.3.5/v1.3.6 states', () => {
+    const seed = createDemoSeedState('2026-12-10')
+
+    // 1. Log paper with multiple labelled questions including 2(a) and 2(b)
+    const logged = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9709',
+      stage: 'as',
+      subjectPaperId: 'demo-sp-9709-p1',
+      paperNumber: 1,
+      variant: 2,
+      paperCode: '9709/12/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 15,
+      scoreMax: 20,
+      timeTakenMins: 30,
+      notes: 'Question labels test',
+      questions: [
+        { questionNumber: '2(a)', chapterId: 'demo-ch-9709-1', marksObtained: 8, marksAvailable: 10 },
+        { questionNumber: '2(b)', chapterId: 'demo-ch-9709-2', marksObtained: 7, marksAvailable: 10 },
+      ],
+    })
+    expect(logged.error).toBeUndefined()
+    const createdQs = logged.nextState.paperQuestions.filter((q) => q.paper_id === logged.paperId)
+    expect(createdQs.map((q) => q.question_number)).toEqual(['2(a)', '2(b)'])
+
+    // 2. Round-trip through parseDemoState (simulating sessionStorage reload)
+    const reloaded = parseDemoState(JSON.stringify(logged.nextState))
+    expect(reloaded).not.toBeNull()
+    const reloadedQs = reloaded!.paperQuestions.filter((q) => q.paper_id === logged.paperId)
+    expect(reloadedQs.map((q) => q.question_number)).toEqual(['2(a)', '2(b)'])
+
+    // 3. Updating breakdown preserves/updates question numbers without discarding them
+    const updated = demoUpdatePaperQuestions(reloaded!, logged.paperId!, [
+      { questionNumber: '2(a)', chapterId: 'demo-ch-9709-1', marksObtained: 9, marksAvailable: 10 },
+      { questionNumber: '2(b)', chapterId: 'demo-ch-9709-2', marksObtained: 6, marksAvailable: 10 },
+    ])
+    expect(updated.error).toBeUndefined()
+    const updatedQs = updated.nextState.paperQuestions.filter((q) => q.paper_id === logged.paperId)
+    expect(updatedQs.map((q) => q.question_number)).toEqual(['2(a)', '2(b)'])
+
+    // 4. Old v1.3.5 (schemaVersion 1) and v1.3.6 states lacking question_number parse safely with null (never inferred)
+    const legacyV1 = JSON.parse(JSON.stringify(seed))
+    legacyV1.schemaVersion = 1
+    delete legacyV1.targetGrades
+    legacyV1.paperQuestions = legacyV1.paperQuestions.map((q: Record<string, unknown>) => {
+      const rest = { ...q }
+      delete rest.question_number
+      return rest
+    })
+    const parsedLegacy = parseDemoState(JSON.stringify(legacyV1))
+    expect(parsedLegacy).not.toBeNull()
+    expect(parsedLegacy!.paperQuestions.length).toBe(seed.paperQuestions.length)
+    expect(parsedLegacy!.paperQuestions.every((q) => q.question_number == null)).toBe(true)
+  })
 })

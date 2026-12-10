@@ -17,6 +17,7 @@ import {
 import { assembleComponentGroups, resolveChapterAccessibility } from '@/lib/subject-chapters'
 import type { StatsOverviewData } from '@/lib/session-cache'
 import type { IndicatorItem } from '@/components/papers/study-indicators'
+import type { DemoPaperModalCatalogue } from '@/components/papers/log-paper-modal'
 import type { ChapterAccuracy, PaperWithSubject, SubjectPaper, UserChapter } from '@/types'
 import type { PaperSession, PaperStage } from '@/types/database'
 import { buildDemoCatalogue, DEMO_USER_ID } from './seed'
@@ -636,5 +637,70 @@ export function buildDemoLogsData(state: DemoState, subjectId: string | null) {
       code: b.subject.code,
     })),
     catalogue: bundles,
+  }
+}
+
+export function buildDemoPaperModalCatalogue(bundles: DemoSubjectBundle[]): DemoPaperModalCatalogue {
+  const subjects: DemoPaperModalCatalogue['subjects'] = []
+  const enrollments: DemoPaperModalCatalogue['enrollments'] = []
+  const chaptersBySubject: DemoPaperModalCatalogue['chaptersBySubject'] = {}
+  const papersBySubject: DemoPaperModalCatalogue['papersBySubject'] = {}
+  const chapterPapersBySubject: DemoPaperModalCatalogue['chapterPapersBySubject'] = {}
+  const selectionsBySubject: DemoPaperModalCatalogue['selectionsBySubject'] = {}
+
+  for (const b of bundles) {
+    const subj = {
+      id: b.subject.id,
+      name: b.subject.name,
+      code: b.subject.code,
+      color_hex: b.subject.color_hex,
+    }
+    subjects.push(subj)
+    enrollments.push({
+      id: b.enrollment.id,
+      user_id: b.enrollment.user_id,
+      subject_id: b.enrollment.subject_id,
+      current_stage: b.enrollment.current_stage,
+      study_route: b.enrollment.study_route,
+      subjects: subj,
+    })
+    chaptersBySubject[b.subject.id] = b.chapters
+      .filter((ch) => ch.is_active)
+      .map((ch) => ({
+        id: ch.id,
+        title: ch.title,
+        component: ch.component,
+        number: ch.number,
+        stage: ch.stage,
+      }))
+    papersBySubject[b.subject.id] = b.subjectPapers.map((sp) => ({
+      id: sp.id,
+      name: sp.name,
+      paper_number: sp.paper_number,
+    }))
+    chapterPapersBySubject[b.subject.id] = b.routeContext.chapters.flatMap((ch) =>
+      ch.paperIds.map((spId) => ({
+        chapter_id: ch.id,
+        subject_paper_id: spId,
+      }))
+    )
+    selectionsBySubject[b.subject.id] = b.paperSelections.map((sel) => {
+      const sp = b.subjectPapers.find((p) => p.id === sel.subject_paper_id)
+      return {
+        subject_paper_id: sel.subject_paper_id ?? null,
+        paper_number: sel.paper_number ?? sp?.paper_number ?? 1,
+        stage: sel.stage,
+        component_name: sel.component_name,
+      }
+    })
+  }
+
+  return {
+    subjects,
+    enrollments,
+    chaptersBySubject,
+    papersBySubject,
+    chapterPapersBySubject,
+    selectionsBySubject,
   }
 }

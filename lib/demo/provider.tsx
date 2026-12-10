@@ -50,7 +50,7 @@ export interface DemoContextValue {
   updateQuestionPractice: (input: PracticeUpdateInput) => { error?: string }
   updatePaperQuestions: (
     paperId: string,
-    questions: { chapterId: string; marksObtained: number; marksAvailable: number }[]
+    questions: { questionNumber?: string | null; chapterId: string; marksObtained: number; marksAvailable: number }[]
   ) => { error?: string }
   updateTargetGrade: (subjectId: string, grade: TargetGrade) => { error?: string }
   deletePaper: (paperId: string) => void
@@ -192,7 +192,7 @@ export function DemoProvider({
   const updatePaperQuestions = useCallback(
     (
       paperId: string,
-      questions: { chapterId: string; marksObtained: number; marksAvailable: number }[]
+      questions: { questionNumber?: string | null; chapterId: string; marksObtained: number; marksAvailable: number }[]
     ) => {
       const outcome = demoUpdatePaperQuestions(state, paperId, questions)
       if (outcome.error) return { error: outcome.error }
