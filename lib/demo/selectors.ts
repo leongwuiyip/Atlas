@@ -17,7 +17,8 @@ import {
 import { assembleComponentGroups, resolveChapterAccessibility } from '@/lib/subject-chapters'
 import type { StatsOverviewData } from '@/lib/session-cache'
 import type { IndicatorItem } from '@/components/papers/study-indicators'
-import type { ChapterAccuracy, PaperWithSubject, UserChapter } from '@/types'
+import type { ChapterAccuracy, PaperWithSubject, SubjectPaper, UserChapter } from '@/types'
+import type { PaperSession, PaperStage } from '@/types/database'
 import { buildDemoCatalogue, DEMO_USER_ID } from './seed'
 import type { DemoState, DemoSubjectBundle } from './types'
 
@@ -27,6 +28,123 @@ function daysBetween(fromIso: string, toIso: string): number {
   const t1 = Date.UTC(y1, m1 - 1, d1)
   const t2 = Date.UTC(y2, m2 - 1, d2)
   return Math.round((t2 - t1) / 86_400_000)
+}
+
+export function getDemoOpenStages(bundle: DemoSubjectBundle | undefined): PaperStage[] {
+  if (!bundle) return []
+  const { study_route, current_stage, is_archived } = bundle.enrollment
+  if (is_archived || study_route === 'unconfirmed') return []
+  if (study_route === 'as_only') return ['as']
+  if (study_route === 'full_level' || current_stage === 'a2' || current_stage === 'full') {
+    return ['as', 'a2']
+  }
+  return ['as']
+}
+
+export function getDemoEligiblePapersForStage(
+  bundle: DemoSubjectBundle | undefined,
+  stage: PaperStage
+): SubjectPaper[] {
+  if (!bundle) return []
+  if (!getDemoOpenStages(bundle).includes(stage)) return []
+
+  return bundle.subjectPapers.filter((sp) => {
+    if (sp.stage_behavior === 'fixed_as' && stage !== 'as') return false
+    if (sp.stage_behavior === 'fixed_a2' && stage !== 'a2') return false
+    return bundle.paperSelections.some(
+      (sel) =>
+        sel.stage === stage &&
+        (sel.subject_paper_id === sp.id ||
+          (!sel.subject_paper_id && sel.paper_number === sp.paper_number))
+    )
+  })
+}
+
+export const DEMO_PAPER_VARIANTS = [1, 2, 3] as const
+export type DemoPaperVariant = (typeof DEMO_PAPER_VARIANTS)[number]
+
+export function buildDemoPaperCode(
+  subjectCode: string | null | undefined,
+  paperNumber: number | null | undefined,
+  variant = 2,
+  year = 2025,
+  session: PaperSession = 'may_jun'
+): string {
+  const code = subjectCode || '9709'
+  const num = paperNumber ?? 1
+  const sessionCode = session === 'feb_mar' ? 'F/M' : session === 'oct_nov' ? 'O/N' : 'M/J'
+  const yy = String(year).slice(-2).padStart(2, '0')
+  return `${code}/${num}${variant}/${sessionCode}/${yy}`
+}
+
+export function validateDemoPaperCode(params: {
+  paperCode: string
+  subjectCode: string | null | undefined
+  paperNumber: number
+  variant?: number
+  year: number
+  session: PaperSession
+}): { ok: true; variant: number } | { ok: false; error: string } {
+  const trimmed = params.paperCode.trim()
+  if (!trimmed) {
+    return { ok: false, error: 'Paper code is required.' }
+  }
+
+  const match = /^(\d{4})\/(\d)(\d)\/(F\/M|M\/J|O\/N)\/(\d{2})$/.exec(trimmed)
+  if (!match) {
+    return {
+      ok: false,
+      error: 'Paper code must match the format CODE/PV/SESSION/YY (e.g. 9709/32/M/J/25).',
+    }
+  }
+
+  const [, codePart, paperDigit, variantDigit, sessionPart, yearPart] = match
+  const expectedCode = params.subjectCode || ''
+  if (expectedCode && codePart !== expectedCode) {
+    return {
+      ok: false,
+      error: `Paper code subject (${codePart}) does not match selected subject (${expectedCode}).`,
+    }
+  }
+  if (Number(paperDigit) !== params.paperNumber) {
+    return {
+      ok: false,
+      error: `Paper code component (${paperDigit}) does not match Paper ${params.paperNumber}.`,
+    }
+  }
+
+  const parsedVariant = Number(variantDigit)
+  if (!DEMO_PAPER_VARIANTS.includes(parsedVariant as DemoPaperVariant)) {
+    return {
+      ok: false,
+      error: `Paper variant (${variantDigit}) must be 1, 2, or 3.`,
+    }
+  }
+  if (params.variant !== undefined && parsedVariant !== params.variant) {
+    return {
+      ok: false,
+      error: `Paper code variant (${parsedVariant}) does not match selected variant (${params.variant}).`,
+    }
+  }
+
+  const expectedSession =
+    params.session === 'feb_mar' ? 'F/M' : params.session === 'oct_nov' ? 'O/N' : 'M/J'
+  if (sessionPart !== expectedSession) {
+    return {
+      ok: false,
+      error: `Paper code session (${sessionPart}) does not match selected session (${expectedSession}).`,
+    }
+  }
+
+  const expectedYear = String(params.year).slice(-2).padStart(2, '0')
+  if (yearPart !== expectedYear) {
+    return {
+      ok: false,
+      error: `Paper code year (${yearPart}) does not match selected year (${params.year}).`,
+    }
+  }
+
+  return { ok: true, variant: parsedVariant }
 }
 
 export interface DemoPaperBreakdownEligibility {

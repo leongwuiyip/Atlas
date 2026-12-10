@@ -693,5 +693,199 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     })
     expect(badFullPaper.error).toMatch(/not eligible/i)
     expect(badFullPaper.nextState).toBe(seed)
+
+    // 7. demoLogFullPaper rejects locked stage, incompatible stage/paper, null paperId, and mismatched paperNumber even with no tagged questions
+    const lockedStagePaper = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9702',
+      stage: 'a2',
+      subjectPaperId: 'demo-sp-9702-p4',
+      paperNumber: 4,
+      paperCode: '9702/42/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 70,
+      scoreMax: 100,
+      timeTakenMins: 120,
+      notes: null,
+      questions: [],
+    })
+    expect(lockedStagePaper.error).toMatch(/not unlocked/i)
+    expect(lockedStagePaper.nextState).toBe(seed)
+
+    const incompatStagePaper = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9709',
+      stage: 'a2',
+      subjectPaperId: 'demo-sp-9709-p1', // fixed_as Pure 1 cannot be logged as A2
+      paperNumber: 1,
+      paperCode: '9709/12/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 60,
+      scoreMax: 75,
+      timeTakenMins: 75,
+      notes: null,
+      questions: [],
+    })
+    expect(incompatStagePaper.error).toMatch(/not valid/i)
+    expect(incompatStagePaper.nextState).toBe(seed)
+
+    const nullPaperIdRes = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9709',
+      stage: 'as',
+      subjectPaperId: null,
+      paperNumber: 1,
+      paperCode: '9709/12/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 60,
+      scoreMax: 75,
+      timeTakenMins: 75,
+      notes: null,
+      questions: [],
+    })
+    expect(nullPaperIdRes.error).toMatch(/not valid/i)
+    expect(nullPaperIdRes.nextState).toBe(seed)
+
+    const mismatchedNumRes = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9709',
+      stage: 'a2',
+      subjectPaperId: 'demo-sp-9709-p3',
+      paperNumber: 1,
+      paperCode: '9709/32/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 60,
+      scoreMax: 75,
+      timeTakenMins: 75,
+      notes: null,
+      questions: [],
+    })
+    expect(mismatchedNumRes.error).toMatch(/does not match/i)
+    expect(mismatchedNumRes.nextState).toBe(seed)
+
+    // Valid route-dependent combination (Math AS Statistics 1 with no questions, and A2 Mechanics with chapter)
+    const validStats1 = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9709',
+      stage: 'as',
+      subjectPaperId: 'demo-sp-9709-p5',
+      paperNumber: 5,
+      paperCode: '9709/52/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 42,
+      scoreMax: 50,
+      timeTakenMins: 75,
+      notes: null,
+      questions: [],
+    })
+    expect(validStats1.error).toBeUndefined()
+    expect(validStats1.nextState.papers[0].paper_number).toBe(5)
+
+    const beforeMech = buildDemoStatsChapterAccuracy(validStats1.nextState, 'demo-subj-9709').find(
+      (r) => r.chapter_id === 'demo-ch-9709-7'
+    )
+    const validMech = demoLogFullPaper(validStats1.nextState, {
+      subjectId: 'demo-subj-9709',
+      stage: 'a2',
+      subjectPaperId: 'demo-sp-9709-p4',
+      paperNumber: 4,
+      paperCode: '9709/42/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 45,
+      scoreMax: 50,
+      timeTakenMins: 75,
+      notes: null,
+      questions: [
+        {
+          questionNumber: 'All',
+          chapterId: 'demo-ch-9709-7',
+          marksObtained: 45,
+          marksAvailable: 50,
+        },
+      ],
+    })
+    expect(validMech.error).toBeUndefined()
+    const mechAccuracy = buildDemoStatsChapterAccuracy(validMech.nextState, 'demo-subj-9709').find(
+      (r) => r.chapter_id === 'demo-ch-9709-7'
+    )
+    expect(mechAccuracy?.total_obtained).toBe((beforeMech?.total_obtained ?? 0) + 45)
+    expect(mechAccuracy?.total_available).toBe((beforeMech?.total_available ?? 0) + 50)
+
+    // 8. Rejects invalid variants and direct paperCode/subject/component/year/session mismatches while preserving unrelated records
+    const invalidVariant = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9709',
+      stage: 'a2',
+      subjectPaperId: 'demo-sp-9709-p3',
+      paperNumber: 3,
+      variant: 9,
+      paperCode: '9709/39/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 60,
+      scoreMax: 75,
+      timeTakenMins: 75,
+      notes: null,
+      questions: [],
+    })
+    expect(invalidVariant.error).toMatch(/variant must be 1, 2, or 3/i)
+    expect(invalidVariant.nextState).toBe(seed)
+
+    const mismatchCases = [
+      { code: '9702/32/M/J/25', msg: /does not match selected subject/i },
+      { code: '9709/12/M/J/25', msg: /does not match Paper 3/i },
+      { code: '9709/39/M/J/25', msg: /variant \(9\) must be 1, 2, or 3/i },
+      { code: '9709/32/O/N/25', msg: /does not match selected session/i },
+      { code: '9709/32/M/J/24', msg: /does not match selected year/i },
+      { code: 'CUSTOM-999', msg: /must match the format/i },
+    ]
+    for (const mc of mismatchCases) {
+      const res = demoLogFullPaper(seed, {
+        subjectId: 'demo-subj-9709',
+        stage: 'a2',
+        subjectPaperId: 'demo-sp-9709-p3',
+        paperNumber: 3,
+        paperCode: mc.code,
+        year: 2025,
+        session: 'may_jun',
+        attemptedAt: '2026-12-10',
+        scoreRaw: 60,
+        scoreMax: 75,
+        timeTakenMins: 75,
+        notes: null,
+        questions: [],
+      })
+      expect(res.error).toMatch(mc.msg)
+      expect(res.nextState).toBe(seed)
+    }
+
+    // Valid variant 1 & 3 succeed
+    for (const v of [1, 3] as const) {
+      const okRes = demoLogFullPaper(seed, {
+        subjectId: 'demo-subj-9709',
+        stage: 'a2',
+        subjectPaperId: 'demo-sp-9709-p3',
+        paperNumber: 3,
+        variant: v,
+        paperCode: `9709/3${v}/F/M/24`,
+        year: 2024,
+        session: 'feb_mar',
+        attemptedAt: '2026-12-10',
+        scoreRaw: 62,
+        scoreMax: 75,
+        timeTakenMins: 75,
+        notes: null,
+        questions: [],
+      })
+      expect(okRes.error).toBeUndefined()
+      expect(okRes.nextState.papers[0].paper_code).toBe(`9709/3${v}/F/M/24`)
+    }
   })
 })

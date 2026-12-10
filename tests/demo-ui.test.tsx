@@ -769,4 +769,59 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       loadDemoState().state.paperQuestions.find((q) => q.paper_id === 'p-stale-ch')?.chapter_id
     ).toBe('demo-ch-9709-2')
   })
+
+  it('initializes Log Full Paper with coherent stage, paper, and code defaults and updates them on subject/stage/paper changes', async () => {
+    render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoLogsView />
+        <DemoStatsView />
+      </DemoProvider>
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /log full paper/i }))
+    const dlg = await screen.findByRole('dialog')
+
+    // Initial Mathematics (9709) defaults to A2 + Paper 3 (Pure 3) + 9709/32/M/J/25
+    const subjectSel = within(dlg).getByLabelText(/^Subject$/i) as HTMLSelectElement
+    const stageSel = within(dlg).getByLabelText(/^Stage$/i) as HTMLSelectElement
+    const paperSel = within(dlg).getByLabelText(/^Paper component$/i) as HTMLSelectElement
+    const variantSel = within(dlg).getByLabelText(/^Variant$/i) as HTMLSelectElement
+    const yearInput = within(dlg).getByLabelText(/^Year$/i) as HTMLInputElement
+    const sessionSel = within(dlg).getByLabelText(/^Session$/i) as HTMLSelectElement
+    const codeInput = within(dlg).getByLabelText(/^Paper code$/i) as HTMLInputElement
+
+    expect(subjectSel.value).toBe('demo-subj-9709')
+    expect(stageSel.value).toBe('a2')
+    expect(paperSel.value).toBe('demo-sp-9709-p3')
+    expect(variantSel.value).toBe('2')
+    expect(codeInput.value).toBe('9709/32/M/J/25')
+
+    // Changing Year, Session, and Variant updates the derived Paper code immediately
+    fireEvent.change(yearInput, { target: { value: '2023' } })
+    fireEvent.change(sessionSel, { target: { value: 'oct_nov' } })
+    fireEvent.change(variantSel, { target: { value: '3' } })
+    expect(codeInput.value).toBe('9709/33/O/N/23')
+
+    // Switching stage to AS updates paper choices to Pure 1 / Statistics 1 and code to 9709/13/O/N/23
+    fireEvent.change(stageSel, { target: { value: 'as' } })
+    expect(paperSel.value).toBe('demo-sp-9709-p1')
+    expect(codeInput.value).toBe('9709/13/O/N/23')
+    const asPaperOptions = Array.from(paperSel.querySelectorAll('option')).map((o) => o.value)
+    expect(asPaperOptions).toEqual(['demo-sp-9709-p1', 'demo-sp-9709-p5'])
+
+    // Switching subject to Physics (9702) locks stage to AS only and updates code to 9702/13/O/N/23
+    fireEvent.change(subjectSel, { target: { value: 'demo-subj-9702' } })
+    expect(stageSel.value).toBe('as')
+    expect(Array.from(stageSel.querySelectorAll('option')).map((o) => o.value)).toEqual(['as'])
+    expect(within(dlg).getByText(/A2 is locked for Physics/i)).toBeTruthy()
+    expect(codeInput.value).toBe('9702/13/O/N/23')
+
+    // Submit valid Physics paper and confirm derived paper code & count increment
+    fireEvent.click(within(dlg).getByRole('button', { name: /save paper to demo/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByRole('tab', { name: /Full papers \(5\)/i })).toBeTruthy()
+      expect(screen.getByText('9702/13/O/N/23')).toBeTruthy()
+    })
+  })
 })

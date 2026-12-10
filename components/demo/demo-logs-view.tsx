@@ -9,7 +9,15 @@ import { attemptTabs } from '@/components/papers/logs-workspace'
 import { LogQuestionsModal } from '@/components/papers/log-questions-modal'
 import { formatDateOnly, dateInTimeZone } from '@/lib/date'
 import { useDemo } from '@/lib/demo/provider'
-import { buildDemoLogsData, resolveDemoPaperBreakdownEligibility } from '@/lib/demo/selectors'
+import {
+  buildDemoLogsData,
+  buildDemoPaperCode,
+  DEMO_PAPER_VARIANTS,
+  getDemoEligiblePapersForStage,
+  getDemoOpenStages,
+  resolveDemoPaperBreakdownEligibility,
+  type DemoPaperVariant,
+} from '@/lib/demo/selectors'
 import { eligiblePracticeChapterIds } from '@/lib/practice-analytics'
 import type { PaperWithSubject } from '@/types'
 import type { PaperSession, PaperStage } from '@/types/database'
@@ -62,7 +70,7 @@ export function DemoLogsView() {
   const [fpSubjectId, setFpSubjectId] = useState(defaultPaperSubj)
   const [fpStage, setFpStage] = useState<PaperStage>('as')
   const [fpPaperId, setFpPaperId] = useState('')
-  const [fpCode, setFpCode] = useState('9709/12/M/J/25')
+  const [fpVariant, setFpVariant] = useState<DemoPaperVariant>(2)
   const [fpYear, setFpYear] = useState(2025)
   const [fpSession, setFpSession] = useState<PaperSession>('may_jun')
   const [fpDate, setFpDate] = useState(today)
@@ -73,6 +81,16 @@ export function DemoLogsView() {
   const [fpError, setFpError] = useState('')
 
   const fpBundle = catalogue.find((b) => b.subject.id === fpSubjectId) ?? catalogue[0]
+  const fpOpenStages = getDemoOpenStages(fpBundle)
+  const fpEligiblePapers = getDemoEligiblePapersForStage(fpBundle, fpStage)
+  const selectedFpPaper = fpEligiblePapers.find((sp) => sp.id === fpPaperId) ?? fpEligiblePapers[0] ?? null
+  const derivedFpCode = buildDemoPaperCode(
+    fpBundle?.subject.code,
+    selectedFpPaper?.paper_number,
+    fpVariant,
+    fpYear,
+    fpSession
+  )
   const fpEligibleChapterIds = new Set(
     fpBundle && fpPaperId
       ? eligiblePracticeChapterIds(fpBundle.routeContext, fpStage, fpPaperId)
@@ -98,8 +116,14 @@ export function DemoLogsView() {
   const openFullPaperModal = () => {
     const subjId = selectedSubjectId ?? catalogue[0]?.subject.id ?? ''
     const bundle = catalogue.find((b) => b.subject.id === subjId) ?? catalogue[0]
-    const nextStage: PaperStage = bundle?.enrollment.current_stage === 'a2' ? 'a2' : 'as'
-    const nextPaperId = bundle?.subjectPapers[0]?.id ?? ''
+    const openStages = getDemoOpenStages(bundle)
+    const preferredStage: PaperStage = bundle?.enrollment.current_stage === 'a2' ? 'a2' : 'as'
+    const nextStage: PaperStage = openStages.includes(preferredStage)
+      ? preferredStage
+      : openStages[0] ?? 'as'
+    const eligiblePapers = getDemoEligiblePapersForStage(bundle, nextStage)
+    const nextPaper = eligiblePapers[0]
+    const nextPaperId = nextPaper?.id ?? ''
     const nextEligible =
       bundle && nextPaperId
         ? eligiblePracticeChapterIds(bundle.routeContext, nextStage, nextPaperId)
@@ -107,7 +131,9 @@ export function DemoLogsView() {
     setFpSubjectId(subjId)
     setFpStage(nextStage)
     setFpPaperId(nextPaperId)
-    setFpCode(`${bundle?.subject.code ?? '9709'}/12/M/J/25`)
+    setFpVariant(2)
+    setFpYear(2025)
+    setFpSession('may_jun')
     setFpChapterId(nextEligible[0] ?? '')
     setFpError('')
     setPaperModalOpen(true)
@@ -158,8 +184,8 @@ export function DemoLogsView() {
     setFpError('')
     const raw = Number(fpScoreRaw)
     const max = Number(fpScoreMax)
-    if (!fpCode.trim()) {
-      setFpError('Enter a paper code (e.g. 9709/12/M/J/25).')
+    if (!Number.isInteger(fpYear) || fpYear < 1990 || fpYear > 2100) {
+      setFpError('Enter a valid exam year between 1990 and 2100.')
       return
     }
     if (!Number.isFinite(max) || max <= 0) {
@@ -171,13 +197,13 @@ export function DemoLogsView() {
       return
     }
 
-    const selectedSp = fpBundle?.subjectPapers.find((sp) => sp.id === fpPaperId) ?? null
     const outcome = logFullPaper({
       subjectId: fpSubjectId,
       stage: fpStage,
-      subjectPaperId: selectedSp?.id ?? null,
-      paperNumber: selectedSp?.paper_number ?? null,
-      paperCode: fpCode.trim(),
+      subjectPaperId: selectedFpPaper?.id ?? null,
+      paperNumber: selectedFpPaper?.paper_number ?? null,
+      variant: fpVariant,
+      paperCode: derivedFpCode,
       year: fpYear,
       session: fpSession,
       attemptedAt: fpDate,
@@ -503,8 +529,8 @@ export function DemoLogsView() {
         closeButtonAriaLabel="Close log full paper dialog"
         maxWidth={520}
       >
-        <form onSubmit={handleFullPaperSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <h2 id="demo-log-paper-title" className="text-heading-2" style={{ margin: 0, paddingRight: 36 }}>
+        <form onSubmit={handleFullPaperSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 'clamp(18px, 4vw, 24px)' }}>
+          <h2 id="demo-log-paper-title" className="text-heading-2" style={{ margin: 0, paddingRight: 40 }}>
             Log Full Paper (Demo)
           </h2>
 
@@ -514,7 +540,7 @@ export function DemoLogsView() {
             </p>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
               Subject
               <select
@@ -523,9 +549,15 @@ export function DemoLogsView() {
                 onChange={(e) => {
                   const nextId = e.target.value
                   const nextBundle = catalogue.find((b) => b.subject.id === nextId)
-                  const nextStage: PaperStage =
+                  const openStages = getDemoOpenStages(nextBundle)
+                  const preferredStage: PaperStage =
                     nextBundle?.enrollment.current_stage === 'a2' ? 'a2' : 'as'
-                  const nextPaperId = nextBundle?.subjectPapers[0]?.id ?? ''
+                  const nextStage: PaperStage = openStages.includes(preferredStage)
+                    ? preferredStage
+                    : openStages[0] ?? 'as'
+                  const nextEligiblePapers = getDemoEligiblePapersForStage(nextBundle, nextStage)
+                  const nextPaper = nextEligiblePapers[0]
+                  const nextPaperId = nextPaper?.id ?? ''
                   const nextEligible =
                     nextBundle && nextPaperId
                       ? eligiblePracticeChapterIds(nextBundle.routeContext, nextStage, nextPaperId)
@@ -534,7 +566,6 @@ export function DemoLogsView() {
                   setFpStage(nextStage)
                   setFpPaperId(nextPaperId)
                   setFpChapterId(nextEligible[0] ?? '')
-                  setFpCode(`${nextBundle?.subject.code ?? '9709'}/12/M/J/25`)
                 }}
               >
                 {catalogue.map((b) => (
@@ -552,26 +583,43 @@ export function DemoLogsView() {
                 value={fpStage}
                 onChange={(e) => {
                   const nextStage = e.target.value as PaperStage
+                  const nextEligiblePapers = getDemoEligiblePapersForStage(fpBundle, nextStage)
+                  const nextPaper =
+                    nextEligiblePapers.find((p) => p.id === fpPaperId) ?? nextEligiblePapers[0]
+                  const nextPaperId = nextPaper?.id ?? ''
                   setFpStage(nextStage)
-                  if (fpBundle && fpPaperId) {
+                  setFpPaperId(nextPaperId)
+                  if (fpBundle && nextPaperId) {
                     const nextEligible = eligiblePracticeChapterIds(
                       fpBundle.routeContext,
                       nextStage,
-                      fpPaperId
+                      nextPaperId
                     )
                     if (fpChapterId && !nextEligible.includes(fpChapterId)) {
                       setFpChapterId(nextEligible[0] ?? '')
+                    } else if (!fpChapterId) {
+                      setFpChapterId(nextEligible[0] ?? '')
                     }
+                  } else {
+                    setFpChapterId('')
                   }
                 }}
               >
-                <option value="as">AS</option>
-                <option value="a2">A2</option>
+                {fpOpenStages.map((stage) => (
+                  <option key={stage} value={stage}>
+                    {stage.toUpperCase()}
+                  </option>
+                ))}
               </select>
+              {fpOpenStages.length === 1 && fpBundle && (
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  A2 is locked for {fpBundle.subject.name} (staged AS route).
+                </span>
+              )}
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
               Paper component
               <select
@@ -588,11 +636,13 @@ export function DemoLogsView() {
                     )
                     if (fpChapterId && !nextEligible.includes(fpChapterId)) {
                       setFpChapterId(nextEligible[0] ?? '')
+                    } else if (!fpChapterId) {
+                      setFpChapterId(nextEligible[0] ?? '')
                     }
                   }
                 }}
               >
-                {(fpBundle?.subjectPapers ?? []).map((sp) => (
+                {fpEligiblePapers.map((sp) => (
                   <option key={sp.id} value={sp.id}>
                     Paper {sp.paper_number} · {sp.name}
                   </option>
@@ -601,12 +651,33 @@ export function DemoLogsView() {
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
-              Paper code
-              <input className="input" value={fpCode} onChange={(e) => setFpCode(e.target.value)} required />
+              Variant
+              <select
+                className="input"
+                value={fpVariant}
+                onChange={(e) => setFpVariant(Number(e.target.value) as DemoPaperVariant)}
+              >
+                {DEMO_PAPER_VARIANTS.map((v) => (
+                  <option key={v} value={v}>
+                    Variant {v}
+                  </option>
+                ))}
+              </select>
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
+            Paper code (derived)
+            <input
+              className="input"
+              aria-label="Paper code"
+              value={derivedFpCode}
+              readOnly
+              style={{ color: 'var(--text-secondary)', cursor: 'default' }}
+            />
+          </label>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
               Year
               <input
@@ -634,7 +705,7 @@ export function DemoLogsView() {
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
               Score obtained
               <input
@@ -684,7 +755,7 @@ export function DemoLogsView() {
             />
           </label>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>
             <button
               type="button"
               className="btn btn-ghost touch-target-btn"
@@ -742,8 +813,8 @@ export function DemoLogsView() {
         maxWidth={600}
       >
         {breakdownPaper && (
-          <form onSubmit={handleBreakdownSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ paddingRight: 36 }}>
+          <form onSubmit={handleBreakdownSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 'clamp(18px, 4vw, 24px)' }}>
+            <div style={{ paddingRight: 40 }}>
               <h2 id="demo-breakdown-title" className="text-heading-2" style={{ margin: 0 }}>
                 Question Breakdown · {breakdownPaper.paper_code}
               </h2>
@@ -774,7 +845,7 @@ export function DemoLogsView() {
               </p>
             )}
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '45vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {breakdownRows.map((row, idx) => {
                 const isIneligibleSaved =
                   Boolean(row.chapterId) &&
@@ -788,17 +859,17 @@ export function DemoLogsView() {
                 <div
                   key={row.key}
                   style={{
-                    padding: 12,
+                    padding: '12px 14px',
                     borderRadius: 'var(--radius-md)',
                     background: 'var(--bg-elevated)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     flexWrap: 'wrap',
-                    gap: 8,
+                    gap: 12,
                     alignItems: 'flex-end',
                   }}
                 >
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.78rem', flex: '1 1 160px', minWidth: 0 }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 220px', minWidth: 0 }}>
                     Chapter {idx + 1}
                     <select
                       className="input"
@@ -845,7 +916,7 @@ export function DemoLogsView() {
                     )}
                   </label>
 
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.78rem' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 88px', minWidth: 76 }}>
                     Obtained
                     <input
                       className="input"
@@ -864,7 +935,7 @@ export function DemoLogsView() {
                     />
                   </label>
 
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.78rem' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 88px', minWidth: 76 }}>
                     Available
                     <input
                       className="input"
@@ -929,7 +1000,7 @@ export function DemoLogsView() {
               Full-paper header editing, paper stage re-tagging, and standalone paper-detail routes are disabled in demo mode.
             </p>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>
               <button
                 type="button"
                 className="btn btn-ghost touch-target-btn"

@@ -270,8 +270,8 @@ export function DemoShell({ children }: { children: ReactNode }) {
           closeButtonAriaLabel="Dismiss 3-step tour"
           maxWidth={480}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 36 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 'clamp(18px, 4vw, 24px)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 40 }}>
               <span
                 style={{
                   fontSize: '0.75rem',
@@ -312,8 +312,8 @@ export function DemoShell({ children }: { children: ReactNode }) {
               ))}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-              <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {state.tourStep > 0 && (
                   <button
                     type="button"
@@ -335,7 +335,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
                 </Link>
               </div>
 
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 <button
                   type="button"
                   className="btn btn-ghost touch-target-btn"
@@ -379,8 +379,8 @@ export function DemoShell({ children }: { children: ReactNode }) {
           closeButtonAriaLabel="Close project overview"
           maxWidth={640}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxHeight: '75vh', overflowY: 'auto', paddingRight: 4 }}>
-            <h2 id="demo-overview-title" className="text-heading-2" style={{ margin: 0, paddingRight: 36 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 'clamp(18px, 4vw, 24px)' }}>
+            <h2 id="demo-overview-title" className="text-heading-2" style={{ margin: 0, paddingRight: 40 }}>
               About A-Level Atlas (v{CURRENT_RELEASE.version})
             </h2>
 
@@ -432,7 +432,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
               </p>
             </section>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>
               <Link
                 href="/login"
                 className="btn btn-ghost touch-target-btn"

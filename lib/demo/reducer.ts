@@ -11,7 +11,14 @@ import type { PaperWithSubject, TargetGrade } from '@/types'
 import type { NotesStatus, PaperSession, PaperStage, ReplaceMissionResult, UndoMissionResult } from '@/types/database'
 import type { PracticeCreateInput, PracticeSessionRead, PracticeUpdateInput } from '@/types/practice-sessions'
 import { buildDemoCatalogue, DEMO_USER_ID } from './seed'
-import { resolveDemoPaperBreakdownEligibility } from './selectors'
+import {
+  DEMO_PAPER_VARIANTS,
+  getDemoEligiblePapersForStage,
+  getDemoOpenStages,
+  resolveDemoPaperBreakdownEligibility,
+  validateDemoPaperCode,
+  type DemoPaperVariant,
+} from './selectors'
 import { validateDemoStateForPersistence } from './storage'
 import type { DemoPaperQuestion, DemoState } from './types'
 
@@ -20,6 +27,7 @@ export interface DemoFullPaperInput {
   stage: PaperStage
   subjectPaperId: string | null
   paperNumber: number | null
+  variant?: number
   paperCode: string
   year: number
   session: PaperSession
@@ -283,18 +291,66 @@ export function demoLogFullPaper(
     return { nextState: state, error: 'Obtained marks must be between 0 and maximum marks.' }
   }
 
+  const openStages = getDemoOpenStages(bundle)
+  if (!openStages.includes(input.stage)) {
+    return {
+      nextState: state,
+      error: `${input.stage.toUpperCase()} stage is not unlocked for ${bundle.subject.name} in this demo.`,
+    }
+  }
+
+  const eligiblePapers = getDemoEligiblePapersForStage(bundle, input.stage)
+  const resolvedPaper = input.subjectPaperId
+    ? eligiblePapers.find((p) => p.id === input.subjectPaperId)
+    : undefined
+  if (!resolvedPaper) {
+    return {
+      nextState: state,
+      error: `Selected paper is not valid for ${bundle.subject.name} (${input.stage.toUpperCase()}) on the demo route.`,
+    }
+  }
+
+  if (!Number.isInteger(input.year) || input.year < 1990 || input.year > 2100) {
+    return { nextState: state, error: 'Year must be between 1990 and 2100.' }
+  }
+
+  if (
+    input.variant !== undefined &&
+    (!Number.isInteger(input.variant) || !DEMO_PAPER_VARIANTS.includes(input.variant as DemoPaperVariant))
+  ) {
+    return { nextState: state, error: 'Paper variant must be 1, 2, or 3.' }
+  }
+
+  const codeValidation = validateDemoPaperCode({
+    paperCode: input.paperCode,
+    subjectCode: bundle.subject.code,
+    paperNumber: resolvedPaper.paper_number,
+    variant: input.variant,
+    year: input.year,
+    session: input.session,
+  })
+  if (!codeValidation.ok) {
+    return { nextState: state, error: codeValidation.error }
+  }
+
+  const expectedEncodedNumber = resolvedPaper.paper_number * 10 + codeValidation.variant
+  if (
+    input.paperNumber !== null &&
+    input.paperNumber !== resolvedPaper.paper_number &&
+    input.paperNumber !== expectedEncodedNumber
+  ) {
+    return {
+      nextState: state,
+      error: `Paper number does not match ${resolvedPaper.name} (Paper ${resolvedPaper.paper_number}, Variant ${codeValidation.variant}).`,
+    }
+  }
+
   const taggedQuestions = input.questions.filter(
     (q) => q.marksAvailable > 0 && q.marksObtained >= 0 && q.marksObtained <= q.marksAvailable
   )
   if (taggedQuestions.some((q) => q.chapterId !== null)) {
-    if (!input.subjectPaperId || !bundle.routeContext.papers.some((p) => p.id === input.subjectPaperId)) {
-      return {
-        nextState: state,
-        error: 'Cannot tag chapters on a paper without a resolved paper mapping.',
-      }
-    }
     const eligibleIds = new Set(
-      eligiblePracticeChapterIds(bundle.routeContext, input.stage, input.subjectPaperId)
+      eligiblePracticeChapterIds(bundle.routeContext, input.stage, resolvedPaper.id)
     )
     if (taggedQuestions.some((q) => q.chapterId !== null && !eligibleIds.has(q.chapterId))) {
       return {
@@ -311,11 +367,11 @@ export function demoLogFullPaper(
     id: paperId,
     user_id: DEMO_USER_ID,
     subject_id: input.subjectId,
-    subject_paper_id: input.subjectPaperId,
+    subject_paper_id: resolvedPaper.id,
     paper_code: input.paperCode.trim(),
     year: input.year,
     session: input.session,
-    paper_number: input.paperNumber,
+    paper_number: resolvedPaper.paper_number,
     attempted_at: input.attemptedAt,
     score_raw: input.scoreRaw,
     score_max: input.scoreMax,
