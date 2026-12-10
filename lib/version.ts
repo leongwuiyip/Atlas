@@ -13,7 +13,7 @@ export interface ReleaseInfo {
 export const CURRENT_RELEASE: ReleaseInfo = {
   version: '1.3.6',
   title: 'Richer Guest Demo Workflows',
-  releaseDate: '2026-12-09',
+  releaseDate: '2026-12-10',
   changes: [
     'Demo subjects now let visitors change target grades (separate from the still-planned Target-Grade Marks Planner).',
     'Question-practice logging in demo mode now supports multi-question sessions and editing existing sessions.',
