@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -49,8 +50,8 @@ export interface DemoContextValue {
   completeMission: (missionId: string) => { result?: CompleteMissionResult; error?: string }
   undoMission: (missionId: string) => { result?: UndoMissionResult; error?: string }
   replaceMission: (missionId: string) => { result?: ReplaceMissionResult; error?: string }
-  updateChapterNotes: (chapterId: string, notesStatus: NotesStatus) => void
-  updateChapterConfidence: (chapterId: string, confidence: number | null) => void
+  updateChapterNotes: (chapterId: string, notesStatus: NotesStatus) => { error?: string }
+  updateChapterConfidence: (chapterId: string, confidence: number | null) => { error?: string }
   logFullPaper: (input: DemoFullPaperInput) => { paperId?: string; error?: string }
   updateFullPaper: (paperId: string, input: DemoFullPaperInput) => { error?: string }
   logQuestionPractice: (input: PracticeCreateInput) => { sessionId?: string; error?: string }
@@ -72,8 +73,8 @@ export interface DemoContextValue {
     input: Omit<A2TransitionInput, 'userSubjectId'>
   ) => { error?: string }
   updateExamDate: (subjectId: string, examDate: string | null) => { error?: string }
-  deletePaper: (paperId: string) => void
-  deletePracticeSession: (sessionId: string) => void
+  deletePaper: (paperId: string) => { error?: string }
+  deletePracticeSession: (sessionId: string) => { error?: string }
   resetDemo: () => void
   dismissTour: () => void
   openTour: () => void
@@ -90,6 +91,7 @@ export function DemoProvider({
   initialSeedDate?: string
 }) {
   const [state, setState] = useState<DemoState>(() => createDemoSeedState(initialSeedDate))
+  const stateRef = useRef<DemoState>(state)
   const [hydrated, setHydrated] = useState(false)
   const [storageStatus, setStorageStatus] = useState<DemoStorageStatus>('persisted')
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -97,6 +99,7 @@ export function DemoProvider({
 
   useEffect(() => {
     const loaded = loadDemoState()
+    stateRef.current = loaded.state
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState(loaded.state)
     setStorageStatus(loaded.status)
@@ -115,6 +118,7 @@ export function DemoProvider({
         setStatusMessage(check.error)
         return { ok: false, error: check.error }
       }
+      stateRef.current = next
       setState(next)
       const writeStatus = saveDemoState(next, check.serialized)
       setStorageStatus(writeStatus)
@@ -163,16 +167,20 @@ export function DemoProvider({
 
   const updateChapterNotes = useCallback(
     (chapterId: string, notesStatus: NotesStatus) => {
-      commitState(demoUpdateChapterNotes(state, chapterId, notesStatus))
+      const committed = commitState(demoUpdateChapterNotes(stateRef.current, chapterId, notesStatus))
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
-    [state, commitState]
+    [commitState]
   )
 
   const updateChapterConfidence = useCallback(
     (chapterId: string, confidence: number | null) => {
-      commitState(demoUpdateChapterConfidence(state, chapterId, confidence))
+      const committed = commitState(demoUpdateChapterConfidence(stateRef.current, chapterId, confidence))
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
-    [state, commitState]
+    [commitState]
   )
 
   const logFullPaper = useCallback(
@@ -301,20 +309,25 @@ export function DemoProvider({
 
   const deletePaper = useCallback(
     (paperId: string) => {
-      commitState(demoDeletePaper(state, paperId))
+      const committed = commitState(demoDeletePaper(stateRef.current, paperId))
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
-    [state, commitState]
+    [commitState]
   )
 
   const deletePracticeSession = useCallback(
     (sessionId: string) => {
-      commitState(demoDeletePracticeSession(state, sessionId))
+      const committed = commitState(demoDeletePracticeSession(stateRef.current, sessionId))
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
-    [state, commitState]
+    [commitState]
   )
 
   const resetDemo = useCallback(() => {
     const reset = resetDemoStorage()
+    stateRef.current = reset.state
     setState(reset.state)
     setStorageStatus(reset.status)
     setStatusMessage(

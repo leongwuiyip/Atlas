@@ -5,13 +5,22 @@ import { motion, AnimatePresence } from 'framer-motion'
 import ChapterRow from './chapter-row'
 import SubjectGuideLauncher from './subject-guide-launcher'
 import type { ComponentGroup } from '@/lib/subject-chapters'
-import type { SubjectPaperSelection } from '@/types'
+import type { NotesStatus, SubjectPaperSelection } from '@/types'
 
 interface Props {
   hasElectiveComponents: boolean
   groups: ComponentGroup[]
   subjectColor: string
   paperSelections?: SubjectPaperSelection[]
+  demoMode?: boolean
+  onUpdateNotesDemo?: (
+    chapterId: string,
+    status: NotesStatus
+  ) => Promise<{ error?: string } | void> | { error?: string } | void
+  onUpdateConfidenceDemo?: (
+    chapterId: string,
+    level: number | null
+  ) => Promise<{ error?: string } | void> | { error?: string } | void
 }
 
 interface GroupSelectionMatch {
@@ -144,6 +153,9 @@ export default function ChapterGroups({
   groups,
   subjectColor,
   paperSelections = [],
+  demoMode = false,
+  onUpdateNotesDemo,
+  onUpdateConfidenceDemo,
 }: Props) {
   // If the student has chosen an elective paper route in the database,
   // we default to showing their selected components, with a toggle to view all.
@@ -318,6 +330,9 @@ export default function ChapterGroups({
                         avgScore={cws.avgScore}
                         subjectColor={subjectColor}
                         isAccessible={cws.isAccessible}
+                        demoMode={demoMode}
+                        onUpdateNotesDemo={onUpdateNotesDemo}
+                        onUpdateConfidenceDemo={onUpdateConfidenceDemo}
                       />
                     </div>
                   ))}

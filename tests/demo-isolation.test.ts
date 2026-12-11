@@ -1102,15 +1102,20 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
   it('supports setting, changing, clearing, and validating exam dates and full-paper editing', () => {
     const seed = createDemoSeedState('2026-12-10')
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-10T12:00:00Z'))
+    try {
+      // Exam date set, change, clear, and invalid rejection
+      const setPast = demoUpdateExamDate(seed, 'demo-subj-9709', '2026-12-01')
+      expect(setPast.error).toBeUndefined()
+      expect(buildDemoSubjectDetail(setPast.nextState, 'demo-subj-9709')!.daysUntilExam).toBe(-9)
 
-    // Exam date set, change, clear, and invalid rejection
-    const setPast = demoUpdateExamDate(seed, 'demo-subj-9709', '2026-12-01')
-    expect(setPast.error).toBeUndefined()
-    expect(buildDemoSubjectDetail(setPast.nextState, 'demo-subj-9709')!.daysUntilExam).toBe(-9)
-
-    const cleared = demoUpdateExamDate(setPast.nextState, 'demo-subj-9709', null)
-    expect(cleared.error).toBeUndefined()
-    expect(buildDemoSubjectDetail(cleared.nextState, 'demo-subj-9709')!.daysUntilExam).toBeNull()
+      const cleared = demoUpdateExamDate(setPast.nextState, 'demo-subj-9709', null)
+      expect(cleared.error).toBeUndefined()
+      expect(buildDemoSubjectDetail(cleared.nextState, 'demo-subj-9709')!.daysUntilExam).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
 
     const badDate = demoUpdateExamDate(seed, 'demo-subj-9709', 'invalid-date')
     expect(badDate.error).toMatch(/valid exam date/i)

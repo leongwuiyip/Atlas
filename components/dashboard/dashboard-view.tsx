@@ -75,9 +75,24 @@ export function formatUndoBreakdown(result: UndoMissionResult): string {
 interface DashboardViewProps {
   initialData: DashboardData
   unconfirmedSubjects: { enrollment: UserSubject; subject: Subject }[]
+  demoMode?: boolean
+  subjectsHrefPrefix?: string
+  readinessDisclosure?: string
+  onCompleteMissionDemo?: (id: string) => Promise<{ result?: CompleteMissionResult; error?: string }> | { result?: CompleteMissionResult; error?: string }
+  onUndoMissionDemo?: (id: string) => Promise<{ result?: UndoMissionResult; error?: string }> | { result?: UndoMissionResult; error?: string }
+  onReplaceMissionDemo?: (id: string) => Promise<{ result?: ReplaceMissionResult; error?: string }> | { result?: ReplaceMissionResult; error?: string }
 }
 
-export default function DashboardView({ initialData, unconfirmedSubjects }: DashboardViewProps) {
+export default function DashboardView({
+  initialData,
+  unconfirmedSubjects,
+  demoMode = false,
+  subjectsHrefPrefix = '/subjects',
+  readinessDisclosure,
+  onCompleteMissionDemo,
+  onUndoMissionDemo,
+  onReplaceMissionDemo,
+}: DashboardViewProps) {
   const router = useRouter()
   const [prevInitialData, setPrevInitialData] = useState(initialData)
   const [state, setState] = useState<ClientDashboardState>({
@@ -133,7 +148,7 @@ export default function DashboardView({ initialData, unconfirmedSubjects }: Dash
     ])
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== toastId)), 3500)
 
-    router.refresh()
+    if (!demoMode) router.refresh()
   }
 
   const handleUndo = (id: string, result: UndoMissionResult) => {
@@ -151,7 +166,7 @@ export default function DashboardView({ initialData, unconfirmedSubjects }: Dash
     ])
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== toastId)), 3500)
 
-    router.refresh()
+    if (!demoMode) router.refresh()
   }
 
   const handleReplace = (id: string, result: ReplaceMissionResult) => {
@@ -168,7 +183,7 @@ export default function DashboardView({ initialData, unconfirmedSubjects }: Dash
     ])
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== toastId)), 3500)
 
-    router.refresh()
+    if (!demoMode) router.refresh()
   }
 
   const handleError = (errorMsg: string) => {
@@ -185,6 +200,10 @@ export default function DashboardView({ initialData, unconfirmedSubjects }: Dash
   }
 
   const handleGenerate = async () => {
+    if (demoMode) {
+      handleError('Mission regeneration is not available in demo mode.')
+      return
+    }
     setGenerating(true)
     const { error } = await generateMissions()
     if (error) {
@@ -350,6 +369,10 @@ export default function DashboardView({ initialData, unconfirmedSubjects }: Dash
             onError={handleError}
             onGenerate={handleGenerate}
             generating={generating}
+            demoMode={demoMode}
+            onCompleteDemo={onCompleteMissionDemo}
+            onUndoDemo={onUndoMissionDemo}
+            onReplaceDemo={onReplaceMissionDemo}
           />
         </section>
 
@@ -477,7 +500,12 @@ export default function DashboardView({ initialData, unconfirmedSubjects }: Dash
               </div>
             </div>
           </div>
-          <SubjectReadinessList subjects={subject_readiness} />
+          <SubjectReadinessList subjects={subject_readiness} basePath={subjectsHrefPrefix} />
+          {readinessDisclosure && (
+            <p style={{ margin: '10px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              {readinessDisclosure}
+            </p>
+          )}
         </section>
       )}
     </div>

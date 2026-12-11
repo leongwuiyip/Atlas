@@ -1,13 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Layers, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
-import { SubjectFilterTabs } from '@/components/papers/subject-filter-tabs'
-import { attemptTabs } from '@/components/papers/logs-workspace'
+import { LogsWorkspace } from '@/components/papers/logs-workspace'
 import { LogPaperModal } from '@/components/papers/log-paper-modal'
-import { LogQuestionsModal } from '@/components/papers/log-questions-modal'
 import { formatDateOnly } from '@/lib/date'
 import { useDemo } from '@/lib/demo/provider'
 import {
@@ -18,7 +16,6 @@ import {
 } from '@/lib/demo/selectors'
 import { buildDemoCatalogue } from '@/lib/demo/seed'
 import type { PaperWithSubject } from '@/types'
-import type { PracticeSessionRead } from '@/types/practice-sessions'
 
 function formatPercent(value: number | null) {
   return value === null ? '—' : `${value.toFixed(1)}%`
@@ -45,23 +42,16 @@ export function DemoLogsView() {
     deletePracticeSession,
   } = useDemo()
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null)
-  const [attemptType, setAttemptType] = useState<'full_paper' | 'practice'>('full_paper')
-  const tabsId = useId()
-
-  const paperTriggerRef = useRef<HTMLButtonElement>(null)
-  const practiceTriggerRef = useRef<HTMLButtonElement>(null)
 
   const [paperModalOpen, setPaperModalOpen] = useState(false)
   const [editingPaper, setEditingPaper] = useState<PaperWithSubject | null>(null)
-  const [practiceModalOpen, setPracticeModalOpen] = useState(false)
-  const [editingSession, setEditingSession] = useState<PracticeSessionRead | null>(null)
   const [breakdownPaper, setBreakdownPaper] = useState<PaperWithSubject | null>(null)
   const [breakdownRows, setBreakdownRows] = useState<BreakdownDraftRow[]>([])
   const [breakdownError, setBreakdownError] = useState('')
   const [actionNotice, setActionNotice] = useState<string | null>(null)
   const breakdownKeyRef = useRef(1)
 
-  const { papers, paperQuestions, sessions, formSubjects, userSubjects, catalogue, allCatalogue } =
+  const { papers, paperQuestions, sessions, formSubjects, userSubjects, catalogue } =
     buildDemoLogsData(state, selectedSubjectId)
   const demoPaperCatalogue = useMemo(
     () =>
@@ -93,16 +83,6 @@ export function DemoLogsView() {
   const openEditFullPaperModal = (paper: PaperWithSubject) => {
     setEditingPaper(paper)
     setPaperModalOpen(true)
-  }
-
-  const openCreatePracticeModal = () => {
-    setEditingSession(null)
-    setPracticeModalOpen(true)
-  }
-
-  const openEditPracticeModal = (session: PracticeSessionRead) => {
-    setEditingSession(session)
-    setPracticeModalOpen(true)
   }
 
   const openBreakdownModal = (paper: PaperWithSubject) => {
@@ -195,50 +175,17 @@ export function DemoLogsView() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 12,
-        }}
-      >
-        <div>
-          <h1 className="text-heading-1" style={{ margin: 0 }}>
-            Practice Logs
-          </h1>
-          <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-            Record full past papers, question-level breakdowns, or multi-question practice sessions and inspect{' '}
-            <Link href="/demo/stats" style={{ color: 'var(--accent-primary)' }}>
-              Stats &amp; Analytics
-            </Link>
-            .
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          <button
-            ref={paperTriggerRef}
-            type="button"
-            className="btn btn-primary touch-target-btn"
-            onClick={openFullPaperModal}
-            style={{ minHeight: 44, gap: 6 }}
-          >
-            <Plus size={15} aria-hidden="true" />
-            <span>Log Full Paper</span>
-          </button>
-          <button
-            ref={practiceTriggerRef}
-            type="button"
-            className="btn btn-ghost touch-target-btn"
-            onClick={openCreatePracticeModal}
-            style={{ minHeight: 44, gap: 6 }}
-          >
-            <Plus size={15} aria-hidden="true" />
-            <span>Log Questions</span>
-          </button>
-        </div>
+      <div>
+        <h1 className="text-heading-1" style={{ margin: 0 }}>
+          Practice Logs
+        </h1>
+        <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+          Record full past papers, question-level breakdowns, or multi-question practice sessions and inspect{' '}
+          <Link href="/demo/stats" style={{ color: 'var(--accent-primary)' }}>
+            Stats &amp; Analytics
+          </Link>
+          .
+        </p>
       </div>
 
       {actionNotice && (
@@ -264,36 +211,37 @@ export function DemoLogsView() {
         </div>
       )}
 
-      <SubjectFilterTabs
-        subjects={userSubjects}
-        activeId={selectedSubjectId}
-        basePath="/demo/logs"
-        onSelect={setSelectedSubjectId}
-      />
-
-      {/* Attempt Type Tabs */}
-      <div role="tablist" aria-label="Attempt type" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {attemptTabs.map((tab) => {
-          const selected = attemptType === tab.id
-          return (
-            <button
-              key={tab.id}
-              id={`${tabsId}-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              className={`btn ${selected ? 'btn-primary' : 'btn-ghost'} touch-target-btn`}
-              onClick={() => setAttemptType(tab.id)}
-              style={{ minHeight: 44 }}
-            >
-              {tab.label} ({tab.id === 'full_paper' ? papers.length : sessions.length})
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Full Papers List */}
-      {attemptType === 'full_paper' ? (
+      <LogsWorkspace
+        sessions={sessions}
+        totalSessions={sessions.length}
+        currentPage={1}
+        pageSize={50}
+        subjects={formSubjects}
+        userSubjects={userSubjects}
+        preferredSubjectId={selectedSubjectId}
+        timeZone={state.profile.timezone}
+        initialPapers={papers}
+        initialUntaggedPapers={[]}
+        demoMode
+        readinessDisclosure="Demo scores and analytics are browser-local estimates."
+        onSelectSubjectDemo={setSelectedSubjectId}
+        onOpenLogPaperDemo={openFullPaperModal}
+        onSubmitQuestionsDemo={(payload) => {
+          const outcome =
+            payload.mode === 'edit'
+              ? updateQuestionPractice(payload.input)
+              : logQuestionPractice(payload.input)
+          if (!outcome.error) {
+            setActionNotice(
+              payload.mode === 'edit'
+                ? 'Question practice session updated. Analytics recomputed.'
+                : 'Question practice logged to demo session (+15 XP). Analytics updated.'
+            )
+          }
+          return outcome
+        }}
+        onDeleteSessionDemo={deletePracticeSession}
+      >
         <section aria-label="Full papers history" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {papers.length === 0 ? (
             <div className="card" style={{ padding: 24, color: 'var(--text-muted)' }}>
@@ -381,7 +329,10 @@ export function DemoLogsView() {
                       type="button"
                       className="btn btn-ghost touch-target-btn"
                       aria-label={`Delete paper ${paper.paper_code}`}
-                      onClick={() => deletePaper(paper.id)}
+                      onClick={() => {
+                        const outcome = deletePaper(paper.id)
+                        if (outcome?.error) setActionNotice(outcome.error)
+                      }}
                       style={{ minHeight: 44, color: 'var(--text-muted)' }}
                     >
                       <Trash2 size={15} aria-hidden="true" />
@@ -392,107 +343,7 @@ export function DemoLogsView() {
             })
           )}
         </section>
-      ) : (
-        <section aria-label="Question practice history" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {sessions.length === 0 ? (
-            <div className="card" style={{ padding: 24, color: 'var(--text-muted)' }}>
-              No question-practice sessions logged for this filter yet.
-            </div>
-          ) : (
-            sessions.map((session) => {
-              const bundle = allCatalogue.find((b) => b.subject.id === session.subject_id)
-              const subjName = bundle?.subject.name ?? 'Subject'
-              const isHistorical = session.route_status === 'historical'
-              const isPartial =
-                !isHistorical &&
-                session.eligible_for_readiness &&
-                session.eligible_score_max < session.total_score_max
-              return (
-                <article
-                  key={session.id}
-                  className="card"
-                  style={{
-                    padding: '16px 18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: '1 1 240px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: '0.95rem' }}>
-                        {session.title || 'Question practice'}
-                      </strong>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {subjName} · {session.stage.toUpperCase()}
-                      </span>
-                      {isHistorical && (
-                        <span
-                          style={{
-                            fontSize: '0.7rem',
-                            fontWeight: 600,
-                            padding: '2px 8px',
-                            borderRadius: 'var(--radius-full)',
-                            background: 'var(--bg-elevated)',
-                            border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-muted)',
-                          }}
-                        >
-                          Historical · off-route
-                        </span>
-                      )}
-                      {isPartial && (
-                        <span
-                          style={{
-                            fontSize: '0.7rem',
-                            fontWeight: 600,
-                            padding: '2px 8px',
-                            borderRadius: 'var(--radius-full)',
-                            background: 'var(--bg-elevated)',
-                            border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-secondary)',
-                          }}
-                        >
-                          Partial eligibility ({session.eligible_score_raw}/{session.eligible_score_max} marks)
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                      {formatDateOnly(session.session_date, { day: 'numeric', month: 'short', year: 'numeric' })} ·{' '}
-                      {session.total_score_raw}/{session.total_score_max} marks ({formatPercent(session.accuracy_pct)}) ·{' '}
-                      {session.items.length} {session.items.length === 1 ? 'item' : 'items'}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <button
-                      type="button"
-                      className="btn btn-ghost touch-target-btn"
-                      aria-label={`Edit practice session ${session.title || session.session_date}`}
-                      onClick={() => openEditPracticeModal(session)}
-                      style={{ minHeight: 44, fontSize: '0.8rem', gap: 6 }}
-                    >
-                      <Pencil size={14} aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost touch-target-btn"
-                      aria-label={`Delete practice session ${session.title || session.session_date}`}
-                      onClick={() => deletePracticeSession(session.id)}
-                      style={{ minHeight: 44, color: 'var(--text-muted)' }}
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-                </article>
-              )
-            })
-          )}
-        </section>
-      )}
+      </LogsWorkspace>
 
       {/* Full Paper Create / Edit Modal (reuses signed-in LogPaperModal with explicit demo adapter) */}
       {paperModalOpen && (() => {
@@ -567,7 +418,6 @@ export function DemoLogsView() {
               const wasEdit = Boolean(editingPaper)
               setPaperModalOpen(false)
               setEditingPaper(null)
-              setAttemptType('full_paper')
               setActionNotice(
                 wasEdit
                   ? 'Full paper updated in demo session. Analytics recomputed.'
@@ -577,38 +427,6 @@ export function DemoLogsView() {
           />
         )
       })()}
-
-      {/* Multi-Question Create / Edit Modal (reuses signed-in LogQuestionsModal) */}
-      {practiceModalOpen && (
-        <LogQuestionsModal
-          subjects={formSubjects}
-          timeZone={state.profile.timezone}
-          preferredSubjectId={selectedSubjectId}
-          existing={editingSession ?? undefined}
-          demoMode
-          onSubmitDemo={(payload) => {
-            if (payload.mode === 'edit') {
-              return updateQuestionPractice(payload.input)
-            }
-            return logQuestionPractice(payload.input)
-          }}
-          onClose={() => {
-            setPracticeModalOpen(false)
-            setEditingSession(null)
-          }}
-          onSuccess={() => {
-            const wasEdit = Boolean(editingSession)
-            setPracticeModalOpen(false)
-            setEditingSession(null)
-            setAttemptType('practice')
-            setActionNotice(
-              wasEdit
-                ? 'Question practice session updated. Analytics recomputed.'
-                : 'Question practice logged to demo session (+15 XP). Analytics updated.'
-            )
-          }}
-        />
-      )}
 
       {/* Full-Paper Question Breakdown Dialog */}
       <Dialog
