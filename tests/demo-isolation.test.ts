@@ -11,21 +11,31 @@ import {
   saveDemoState,
 } from '@/lib/demo/storage'
 import {
+  demoAddSubject,
+  demoArchiveSubject,
   demoCompleteMission,
+  demoConfigureSubjectRoute,
   demoDeletePracticeSession,
   demoLogFullPaper,
   demoLogQuestionPractice,
   demoReplaceMission,
+  demoTransitionToA2,
   demoUndoMission,
   demoUpdateChapterNotes,
+  demoUpdateExamDate,
+  demoUpdateFullPaper,
   demoUpdatePaperQuestions,
   demoUpdateQuestionPractice,
   demoUpdateTargetGrade,
 } from '@/lib/demo/reducer'
 import {
+  buildDemoDashboardData,
+  buildDemoLogsData,
   buildDemoStatsChapterAccuracy,
   buildDemoStatsOverview,
   buildDemoStatsStudyIndicators,
+  buildDemoSubjectDetail,
+  buildDemoSubjectsManagementData,
   resolveDemoPaperBreakdownEligibility,
 } from '@/lib/demo/selectors'
 import {
@@ -567,7 +577,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
     const loaded = loadDemoState()
     expect(loaded.status).toBe('persisted')
-    expect(loaded.state.schemaVersion).toBe(2)
+    expect(loaded.state.schemaVersion).toBe(4)
     expect(loaded.state.profile.total_xp).toBe(1250)
     expect(loaded.state.targetGrades['demo-subj-9709']).toBe('A*')
   })
@@ -988,5 +998,622 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     expect(parsedLegacy).not.toBeNull()
     expect(parsedLegacy!.paperQuestions.length).toBe(seed.paperQuestions.length)
     expect(parsedLegacy!.paperQuestions.every((q) => q.question_number == null)).toBe(true)
+  })
+
+  it('supports study-route/stage switching, paper combinations, and preserves off-route practice as historical until switched back', () => {
+    const seed = createDemoSeedState('2026-12-10')
+
+    // Initially Math (9709) is staged A2 with Pure 1 + Stats 1 (AS) and Pure 3 + Mechanics (A2)
+    // demo-ps-2 has Mechanics (Q4) and Pure 3 (Q7) -> eligible on initial route
+    const initialLogs = buildDemoLogsData(seed, 'demo-subj-9709')
+    const initialPs2 = initialLogs.sessions.find((s) => s.id === 'demo-ps-2')!
+    expect(initialPs2.route_status).toBe('current')
+    expect(initialPs2.eligible_for_readiness).toBe(true)
+
+    // Switch Math to AS Level Only (Pure 1 + Pure 2) -> A2 chapters lock, Pure 2 unlocks, demo-ps-2 becomes historical
+    const asOnlyRes = demoConfigureSubjectRoute(seed, 'demo-subj-9709', 'as_only', [
+      { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+      { component_name: 'Pure 2', paper_number: 2, stage: 'as' },
+    ])
+    expect(asOnlyRes.error).toBeUndefined()
+    const asOnlyDetail = buildDemoSubjectDetail(asOnlyRes.nextState, 'demo-subj-9709')!
+    expect(asOnlyDetail.enrollment.study_route).toBe('as_only')
+    expect(asOnlyDetail.enrollment.current_stage).toBe('as')
+    expect(asOnlyDetail.a2_readiness).toBeNull()
+    expect(asOnlyDetail.groups.some((g) => g.name === 'Pure 2' && g.chapters.some((c) => c.isAccessible))).toBe(true)
+    expect(asOnlyDetail.groups.some((g) => g.name === 'Pure 3' && g.chapters.every((c) => !c.isAccessible))).toBe(true)
+
+    // Practice session demo-ps-2 is preserved in history but marked historical / ineligible
+    const asOnlyLogs = buildDemoLogsData(asOnlyRes.nextState, 'demo-subj-9709')
+    const offRoutePs2 = asOnlyLogs.sessions.find((s) => s.id === 'demo-ps-2')!
+    expect(offRoutePs2.route_status).toBe('historical')
+    expect(offRoutePs2.eligible_for_readiness).toBe(false)
+    expect(offRoutePs2.eligible_score_max).toBe(0)
+
+    // Switch to staged (starts at AS) then unlock A2 with Stats 1 + Mechanics -> demo-ps-2 regains eligibility
+    const stagedRes = demoConfigureSubjectRoute(asOnlyRes.nextState, 'demo-subj-9709', 'staged', [
+      { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+      { component_name: 'Statistics 1', paper_number: 5, stage: 'as' },
+      { component_name: 'Pure 3', paper_number: 3, stage: 'a2' },
+      { component_name: 'Mechanics', paper_number: 4, stage: 'a2' },
+    ])
+    expect(stagedRes.error).toBeUndefined()
+    const a2Res = demoTransitionToA2(stagedRes.nextState, 'demo-subj-9709', {
+      unlockMethod: 'normal_transition',
+      resultType: 'actual',
+      scoreObtained: 84,
+      scoreMaximum: 100,
+      examSeries: 'may_jun',
+      examYear: 2026,
+      carryForward: true,
+    })
+    expect(a2Res.error).toBeUndefined()
+    const restoredLogs = buildDemoLogsData(a2Res.nextState, 'demo-subj-9709')
+    const restoredPs2 = restoredLogs.sessions.find((s) => s.id === 'demo-ps-2')!
+    expect(restoredPs2.route_status).toBe('current')
+    expect(restoredPs2.eligible_for_readiness).toBe(true)
+
+    // Invalid route/combination submissions fail closed without mutating state
+    const badCombo = demoConfigureSubjectRoute(seed, 'demo-subj-9709', 'as_only', [
+      { component_name: 'Pure 3', paper_number: 3, stage: 'a2' },
+    ])
+    expect(badCombo.error).toMatch(/valid paper combination/i)
+    expect(badCombo.nextState).toBe(seed)
+
+    const unconfirmed = demoConfigureSubjectRoute(seed, 'demo-subj-9709', 'unconfirmed', [])
+    expect(unconfirmed.error).toMatch(/valid study route/i)
+    expect(unconfirmed.nextState).toBe(seed)
+  })
+
+  it('supports adding, archiving, and restoring sample subjects within 1-5 active limits while preserving history', () => {
+    const seed = createDemoSeedState('2026-12-10')
+
+    // Add Further Math (4th) and Computer Science (5th)
+    const addFm = demoAddSubject(seed, 'demo-subj-9231')
+    expect(addFm.error).toBeUndefined()
+    const addCs = demoAddSubject(addFm.nextState, 'demo-subj-9618')
+    expect(addCs.error).toBeUndefined()
+    expect(buildDemoSubjectsManagementData(addCs.nextState).activeSubjects.length).toBe(5)
+
+    // Archive Physics (9702): preserves papers/practice/XP, excludes from active missions, allows restore
+    const archPhys = demoArchiveSubject(addCs.nextState, 'demo-enr-9702')
+    expect(archPhys.error).toBeUndefined()
+    const mgmtAfterArch = buildDemoSubjectsManagementData(archPhys.nextState)
+    expect(mgmtAfterArch.activeSubjects.length).toBe(4)
+    expect(mgmtAfterArch.archivedSubjects.map((s) => s.subject.id)).toEqual(['demo-subj-9702'])
+    expect(archPhys.nextState.papers.some((p) => p.subject_id === 'demo-subj-9702')).toBe(true)
+    expect(archPhys.nextState.profile.total_xp).toBe(seed.profile.total_xp)
+    expect(buildDemoDashboardData(archPhys.nextState).today_missions.some((m) => m.subject_paper_id === 'demo-sp-9702-p2')).toBe(false)
+
+    // Restore Physics
+    const restorePhys = demoAddSubject(archPhys.nextState, 'demo-subj-9702')
+    expect(restorePhys.error).toBeUndefined()
+    expect(buildDemoSubjectsManagementData(restorePhys.nextState).activeSubjects.length).toBe(5)
+    expect(buildDemoSubjectsManagementData(restorePhys.nextState).archivedSubjects.length).toBe(0)
+
+    // Enforce MIN_ACTIVE_SUBJECTS = 1
+    let reduced = seed
+    reduced = demoArchiveSubject(reduced, 'demo-enr-9702').nextState
+    reduced = demoArchiveSubject(reduced, 'demo-enr-9701').nextState
+    const lastRemoval = demoArchiveSubject(reduced, 'demo-enr-9709')
+    expect(lastRemoval.error).toMatch(/at least 1 active subject/i)
+    expect(lastRemoval.nextState).toBe(reduced)
+  })
+
+  it('supports setting, changing, clearing, and validating exam dates and full-paper editing', () => {
+    const seed = createDemoSeedState('2026-12-10')
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-10T12:00:00Z'))
+    try {
+      // Exam date set, change, clear, and invalid rejection
+      const setPast = demoUpdateExamDate(seed, 'demo-subj-9709', '2026-12-01')
+      expect(setPast.error).toBeUndefined()
+      expect(buildDemoSubjectDetail(setPast.nextState, 'demo-subj-9709')!.daysUntilExam).toBe(-9)
+
+      const cleared = demoUpdateExamDate(setPast.nextState, 'demo-subj-9709', null)
+      expect(cleared.error).toBeUndefined()
+      expect(buildDemoSubjectDetail(cleared.nextState, 'demo-subj-9709')!.daysUntilExam).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const badDate = demoUpdateExamDate(seed, 'demo-subj-9709', 'invalid-date')
+    expect(badDate.error).toMatch(/valid exam date/i)
+    expect(badDate.nextState).toBe(seed)
+
+    // Full-paper editing updates paper + question labels + analytics while preserving unrelated records
+    const logged = demoLogFullPaper(seed, {
+      subjectId: 'demo-subj-9702',
+      stage: 'as',
+      subjectPaperId: 'demo-sp-9702-p1',
+      paperNumber: 1,
+      variant: 1,
+      paperCode: '9702/11/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 10,
+      scoreMax: 10,
+      timeTakenMins: 20,
+      notes: 'Initial',
+      questions: [{ questionNumber: '2(a)', chapterId: 'demo-ch-9702-1', marksObtained: 10, marksAvailable: 10 }],
+    })
+    expect(logged.error).toBeUndefined()
+
+    const edited = demoUpdateFullPaper(logged.nextState, logged.paperId!, {
+      subjectId: 'demo-subj-9702',
+      stage: 'as',
+      subjectPaperId: 'demo-sp-9702-p1',
+      paperNumber: 1,
+      variant: 2,
+      paperCode: '9702/12/M/J/25',
+      year: 2025,
+      session: 'may_jun',
+      attemptedAt: '2026-12-10',
+      scoreRaw: 14,
+      scoreMax: 20,
+      timeTakenMins: 25,
+      notes: 'Edited',
+      questions: [
+        { questionNumber: '2(a)', chapterId: 'demo-ch-9702-1', marksObtained: 8, marksAvailable: 10 },
+        { questionNumber: '2(b)', chapterId: 'demo-ch-9702-2', marksObtained: 6, marksAvailable: 10 },
+      ],
+    })
+    expect(edited.error).toBeUndefined()
+    const editedPaper = edited.nextState.papers.find((p) => p.id === logged.paperId)!
+    expect(editedPaper.paper_code).toBe('9702/12/M/J/25')
+    expect(editedPaper.score_raw).toBe(14)
+    expect(editedPaper.notes).toBe('Edited')
+    expect(edited.nextState.paperQuestions.filter((q) => q.paper_id === logged.paperId).map((q) => q.question_number)).toEqual(['2(a)', '2(b)'])
+    expect(edited.nextState.papers.length).toBe(logged.nextState.papers.length)
+  })
+
+  it('skips pending subject/chapter/paper missions on archive without reappearing on restore while preserving completed missions, XP, and replacement behavior', () => {
+    const seed = createDemoSeedState('2026-12-10')
+    // Add one completed Math mission, one subject-targeted pending Math mission, and keep existing pending chapter/paper missions
+    const customState = {
+      ...seed,
+      missions: [
+        ...seed.missions,
+        {
+          id: 'demo-mission-math-done',
+          user_id: seed.missions[0].user_id,
+          mission_date: seed.seedDate,
+          type: 'review_chapter' as const,
+          target_entity_type: 'chapter' as const,
+          target_entity_id: 'demo-ch-9709-1',
+          subject_paper_id: 'demo-sp-9709-p1',
+          title: 'Completed Math review',
+          description: null,
+          xp_reward: 30,
+          status: 'completed' as const,
+          difficulty: 'easy' as const,
+          estimated_minutes: 15,
+          completed_at: '2026-12-10T09:00:00.000Z',
+          generated_at: '2026-12-10T07:00:00.000Z',
+        },
+        {
+          id: 'demo-mission-math-subj',
+          user_id: seed.missions[0].user_id,
+          mission_date: seed.seedDate,
+          type: 'confidence_check' as const,
+          target_entity_type: 'subject' as const,
+          target_entity_id: 'demo-subj-9709',
+          subject_paper_id: null,
+          title: 'Subject-level Math check',
+          description: null,
+          xp_reward: 25,
+          status: 'pending' as const,
+          difficulty: 'easy' as const,
+          estimated_minutes: 10,
+          completed_at: null,
+          generated_at: '2026-12-10T07:00:00.000Z',
+        },
+      ],
+    }
+
+    const beforeXp = customState.profile.total_xp
+    const beforePapers = customState.papers.length
+    const beforeSessions = customState.practiceSessions.length
+
+    // Archive Mathematics (9709)
+    const archived = demoArchiveSubject(customState, 'demo-subj-9709', '2026-12-10T10:00:00.000Z')
+    expect(archived.error).toBeUndefined()
+
+    // Pending Math missions (both chapter/paper-targeted and subject-targeted) are skipped
+    const skippedSubjectMission = archived.nextState.missions.find((m) => m.id === 'demo-mission-math-subj')!
+    expect(skippedSubjectMission.status).toBe('skipped')
+    expect(skippedSubjectMission.skip_reason).toBe('subject_archived')
+    expect(skippedSubjectMission.skipped_at).toBe('2026-12-10T10:00:00.000Z')
+    expect(demoCompleteMission(archived.nextState, 'demo-mission-math-subj').error).toMatch(/pending/i)
+
+    // Completed Math mission, XP, papers, sessions, and unrelated Physics/Chemistry pending missions are preserved
+    expect(archived.nextState.missions.find((m) => m.id === 'demo-mission-math-done')!.status).toBe('completed')
+    expect(archived.nextState.profile.total_xp).toBe(beforeXp)
+    expect(archived.nextState.papers.length).toBe(beforePapers)
+    expect(archived.nextState.practiceSessions.length).toBe(beforeSessions)
+
+    // Dashboard hides skipped missions and keeps completed + active unrelated missions
+    const archivedDash = buildDemoDashboardData(archived.nextState)
+    expect(archivedDash.today_missions.some((m) => m.id === 'demo-mission-math-subj')).toBe(false)
+    expect(archivedDash.today_missions.some((m) => m.id === 'demo-mission-math-done')).toBe(true)
+
+    // Replacement skips archived-subject candidates in replacementPool
+    const pendingActive = archivedDash.today_missions.find((m) => m.status === 'pending')!
+    const replaced = demoReplaceMission(archived.nextState, pendingActive.id)
+    expect(replaced.error).toBeUndefined()
+    const newMission = replaced.nextState.missions.find((m) => m.id === replaced.result?.new_mission?.id)!
+    expect(newMission.subject_paper_id).not.toMatch(/^demo-sp-9709-/)
+
+    // Save + reload + restore Mathematics: skipped missions stay skipped and do not reappear
+    saveDemoState(replaced.nextState)
+    const reloaded = loadDemoState()
+    const restored = demoAddSubject(reloaded.state, 'demo-subj-9709')
+    expect(restored.error).toBeUndefined()
+    expect(restored.nextState.missions.find((m) => m.id === 'demo-mission-math-subj')!.status).toBe('skipped')
+    const restoredDash = buildDemoDashboardData(restored.nextState)
+    expect(restoredDash.today_missions.some((m) => m.id === 'demo-mission-math-subj')).toBe(false)
+  })
+
+  it('persists, validates, displays, resets, and migrates A2 transition AS stageResults', () => {
+    const seed = createDemoSeedState('2026-12-10')
+
+    // Invalid inputs rejected cleanly
+    expect(
+      demoTransitionToA2(seed, 'demo-subj-9702', {
+        unlockMethod: 'normal_transition',
+        resultType: 'actual',
+        scoreObtained: 95,
+        scoreMaximum: 90,
+        examSeries: 'may_jun',
+        examYear: 2026,
+        carryForward: true,
+      }).error
+    ).toMatch(/exceed/i)
+
+    expect(
+      demoTransitionToA2(seed, 'demo-subj-9702', {
+        unlockMethod: 'manual',
+        resultType: 'expected',
+        scoreObtained: 80,
+        scoreMaximum: 100,
+        examSeries: 'may_jun',
+        examYear: 2026,
+        carryForward: true,
+      }).error
+    ).toMatch(/actual/i)
+
+    expect(
+      demoTransitionToA2(seed, 'demo-subj-9702', {
+        unlockMethod: 'manual',
+        resultType: 'forecast',
+        scoreObtained: 80,
+      }).error
+    ).toMatch(/together/i)
+
+    // Standard normal_transition on Physics (9702)
+    const normal = demoTransitionToA2(seed, 'demo-subj-9702', {
+      unlockMethod: 'normal_transition',
+      resultType: 'actual',
+      scoreObtained: 84,
+      scoreMaximum: 100,
+      examSeries: 'may_jun',
+      examYear: 2026,
+      carryForward: true,
+    })
+    expect(normal.error).toBeUndefined()
+    expect(normal.nextState.stageResults).toHaveLength(1)
+
+    // Save + reload preserves stageResults in state and buildDemoSubjectDetail
+    saveDemoState(normal.nextState)
+    const reloaded = loadDemoState()
+    const physDetail = buildDemoSubjectDetail(reloaded.state, 'demo-subj-9702')!
+    expect(physDetail.stageResults).toHaveLength(1)
+    expect(physDetail.stageResults[0]).toMatchObject({
+      score_obtained: 84,
+      score_maximum: 100,
+      result_type: 'actual',
+      exam_series: 'may_jun',
+      exam_year: 2026,
+      carry_forward: true,
+    })
+
+    // Alternative manual transition with estimate from AS Level Only (Math 9709: Pure 1 + Pure 2 -> Staged)
+    const mathAsOnly = demoConfigureSubjectRoute(reloaded.state, 'demo-subj-9709', 'as_only', [
+      { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+      { component_name: 'Pure 2', paper_number: 2, stage: 'as' },
+    ])
+    expect(mathAsOnly.error).toBeUndefined()
+    const alt = demoTransitionToA2(mathAsOnly.nextState, 'demo-subj-9709', {
+      unlockMethod: 'manual',
+      resultType: 'forecast',
+      scoreObtained: 78,
+      scoreMaximum: 100,
+      examSeries: 'oct_nov',
+      examYear: 2026,
+      carryForward: false,
+      paperSelections: [
+        { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+        { component_name: 'Statistics 1', paper_number: 5, stage: 'as' },
+        { component_name: 'Pure 3', paper_number: 3, stage: 'a2' },
+        { component_name: 'Mechanics', paper_number: 4, stage: 'a2' },
+      ],
+    })
+    expect(alt.error).toBeUndefined()
+    const mathDetail = buildDemoSubjectDetail(alt.nextState, 'demo-subj-9709')!
+    expect(mathDetail.stageResults[0]).toMatchObject({
+      result_type: 'forecast',
+      score_obtained: 78,
+      score_maximum: 100,
+      carry_forward: false,
+    })
+
+    // Reset restores empty stageResults and sample defaults
+    const reset = resetDemoStorage()
+    expect(reset.state.stageResults).toEqual([])
+    expect(buildDemoSubjectDetail(reset.state, 'demo-subj-9702')!.enrollment.current_stage).toBe('as')
+
+    // Prior-version (v1/v2/v3) state without stageResults migrates cleanly
+    const legacyV3 = { ...seed, schemaVersion: 3 } as Record<string, unknown>
+    delete legacyV3.stageResults
+    const migrated = parseDemoState(JSON.stringify(legacyV3))
+    expect(migrated).not.toBeNull()
+    expect(migrated!.schemaVersion).toBe(4)
+    expect(migrated!.stageResults).toEqual([])
+  })
+
+  it('rejects untrusted saved-state relationship violations while preserving valid historical/off-route records and round-trips', () => {
+    const seed = createDemoSeedState('2026-12-10')
+
+    // 1. Unknown subject ID in subjectEnrollments
+    expect(
+      parseDemoState(
+        JSON.stringify({
+          ...seed,
+          subjectEnrollments: {
+            ...seed.subjectEnrollments,
+            'demo-subj-unknown': {
+              is_archived: false,
+              study_route: 'as_only',
+              current_stage: 'as',
+              a2_unlocked_at: null,
+              a2_unlock_method: null,
+              exam_date: null,
+              paper_selections: [{ component_name: 'Pure 1', paper_number: 1, stage: 'as' }],
+            },
+          },
+        })
+      )
+    ).toBeNull()
+
+    // 2. All-unknown active enrollments (even if active count === 1)
+    expect(
+      parseDemoState(
+        JSON.stringify({
+          ...seed,
+          subjectEnrollments: {
+            'demo-subj-9709': { ...seed.subjectEnrollments['demo-subj-9709'], is_archived: true },
+            'demo-subj-fake': {
+              is_archived: false,
+              study_route: 'as_only',
+              current_stage: 'as',
+              a2_unlocked_at: null,
+              a2_unlock_method: null,
+              exam_date: null,
+              paper_selections: [{ component_name: 'Fake', paper_number: 1, stage: 'as' }],
+            },
+          },
+        })
+      )
+    ).toBeNull()
+
+    // 3. Unsupported route / stage / unlock-metadata mismatches
+    expect(
+      parseDemoState(
+        JSON.stringify({
+          ...seed,
+          subjectEnrollments: {
+            ...seed.subjectEnrollments,
+            'demo-subj-9702': {
+              ...seed.subjectEnrollments['demo-subj-9702'],
+              study_route: 'as_only',
+              current_stage: 'a2',
+            },
+          },
+        })
+      )
+    ).toBeNull()
+
+    expect(
+      parseDemoState(
+        JSON.stringify({
+          ...seed,
+          subjectEnrollments: {
+            ...seed.subjectEnrollments,
+            'demo-subj-9702': {
+              ...seed.subjectEnrollments['demo-subj-9702'],
+              study_route: 'staged',
+              current_stage: 'a2',
+              a2_unlocked_at: null,
+              a2_unlock_method: null,
+            },
+          },
+        })
+      )
+    ).toBeNull()
+
+    // 4. Invalid route / stage / paper-selection combinations
+    expect(
+      parseDemoState(
+        JSON.stringify({
+          ...seed,
+          subjectEnrollments: {
+            ...seed.subjectEnrollments,
+            'demo-subj-9709': {
+              ...seed.subjectEnrollments['demo-subj-9709'],
+              study_route: 'as_only',
+              current_stage: 'as',
+              a2_unlocked_at: null,
+              a2_unlock_method: null,
+              paper_selections: [
+                { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+                { component_name: 'Pure 3', paper_number: 3, stage: 'a2' },
+              ],
+            },
+          },
+        })
+      )
+    ).toBeNull()
+
+    expect(
+      parseDemoState(
+        JSON.stringify({
+          ...seed,
+          subjectEnrollments: {
+            ...seed.subjectEnrollments,
+            'demo-subj-9709': {
+              ...seed.subjectEnrollments['demo-subj-9709'],
+              study_route: 'staged',
+              current_stage: 'as',
+              a2_unlocked_at: null,
+              a2_unlock_method: null,
+              paper_selections: [
+                { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+                { component_name: 'Pure 2', paper_number: 2, stage: 'as' },
+                { component_name: 'Pure 3', paper_number: 3, stage: 'a2' },
+                { component_name: 'Mechanics', paper_number: 4, stage: 'a2' },
+              ],
+            },
+          },
+        })
+      )
+    ).toBeNull()
+
+    // 5. Invalid stageResults reference (unknown user_subject_id or non-enrolled subject)
+    expect(
+      parseDemoState(
+        JSON.stringify({
+          ...seed,
+          stageResults: [
+            {
+              id: 'ssr-bad-1',
+              user_subject_id: 'demo-enr-unknown',
+              stage: 'as',
+              result_type: 'actual',
+              score_obtained: 80,
+              score_maximum: 100,
+              exam_series: 'may_jun',
+              exam_year: 2026,
+              carry_forward: true,
+              created_at: '2026-12-10T08:00:00.000Z',
+              updated_at: '2026-12-10T08:00:00.000Z',
+            },
+          ],
+        })
+      )
+    ).toBeNull()
+
+    // 6. Cross-subject paper/question/session reference violations
+    expect(
+      parseDemoState(
+        JSON.stringify({
+          ...seed,
+          papers: [
+            {
+              ...seed.papers[0],
+              id: 'bad-cross-paper',
+              subject_id: 'demo-subj-9709',
+              subject_paper_id: 'demo-sp-9702-p1', // Physics paper under Math
+            },
+          ],
+        })
+      )
+    ).toBeNull()
+
+    // 7. Valid historical/off-route records (archived subject papers & off-route practice) round-trip cleanly
+    const asOnlyMath = demoConfigureSubjectRoute(seed, 'demo-subj-9709', 'as_only', [
+      { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+      { component_name: 'Pure 2', paper_number: 2, stage: 'as' },
+    ]).nextState
+    const archivedMath = demoArchiveSubject(asOnlyMath, 'demo-subj-9709').nextState
+    const roundTripped = parseDemoState(JSON.stringify(archivedMath))
+    expect(roundTripped).not.toBeNull()
+    expect(roundTripped!.papers.some((p) => p.subject_id === 'demo-subj-9709')).toBe(true)
+    expect(roundTripped!.practiceSessions.some((s) => s.subject_id === 'demo-subj-9709' && s.route_status === 'historical')).toBe(true)
+  })
+
+  it('excludes ineligible full-paper questions and standalone practice from current-route chapter analytics while preserving history and restoring on switch-back', () => {
+    const seed = createDemoSeedState('2026-12-10')
+
+    // 1. Before change: Math (9709) staged A2 includes Pure 1 (demo-paper-1) + Pure 3 (demo-paper-2) + standalone practice (demo-ps-2)
+    const beforeStats = buildDemoStatsChapterAccuracy(seed, 'demo-subj-9709')
+    const beforeCh5 = beforeStats.find((r) => r.chapter_id === 'demo-ch-9709-5')!
+    const beforeCh6 = beforeStats.find((r) => r.chapter_id === 'demo-ch-9709-6')!
+    expect(beforeCh5).toMatchObject({ total_obtained: 42, total_available: 55 })
+    expect(beforeCh6).toMatchObject({ total_obtained: 24, total_available: 35 })
+
+    const beforeDetail = buildDemoSubjectDetail(seed, 'demo-subj-9709')!
+    const detailCh5Before = beforeDetail.groups.flatMap((g) => g.chapters).find((c) => c.chapter.id === 'demo-ch-9709-5')!
+    expect(Math.round(detailCh5Before.avgScore!)).toBe(76)
+
+    // 2. Switch Math to as_only (Pure 1 + Pure 2): Pure 3 full paper & standalone practice become ineligible
+    const offRoute = demoConfigureSubjectRoute(seed, 'demo-subj-9709', 'as_only', [
+      { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+      { component_name: 'Pure 2', paper_number: 2, stage: 'as' },
+    ]).nextState
+
+    // Preserved in raw history
+    expect(offRoute.papers.some((p) => p.id === 'demo-paper-2')).toBe(true)
+    expect(offRoute.paperQuestions.some((q) => q.paper_id === 'demo-paper-2')).toBe(true)
+
+    // Excluded from current-route chapter analytics (both Stats and Subject Detail), while Pure 1 remains exact
+    const offStats = buildDemoStatsChapterAccuracy(offRoute, 'demo-subj-9709')
+    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-5')).toBeUndefined()
+    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-6')).toBeUndefined()
+    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-7')).toBeUndefined()
+    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-1')).toMatchObject({
+      total_obtained: 22,
+      total_available: 25,
+    })
+
+    const offDetail = buildDemoSubjectDetail(offRoute, 'demo-subj-9709')!
+    const detailCh5Off = offDetail.groups.flatMap((g) => g.chapters).find((c) => c.chapter.id === 'demo-ch-9709-5')!
+    expect(detailCh5Off.avgScore).toBeNull()
+
+    // 3. Reload preserves off-route exclusions and history
+    saveDemoState(offRoute)
+    const reloaded = loadDemoState().state
+    expect(buildDemoStatsChapterAccuracy(reloaded, 'demo-subj-9709').find((r) => r.chapter_id === 'demo-ch-9709-5')).toBeUndefined()
+
+    // 4. Archive Physics (9702): Physics current-route chapter analytics become empty, history preserved, Math untouched
+    const archivedPhys = demoArchiveSubject(reloaded, 'demo-subj-9702').nextState
+    expect(buildDemoStatsChapterAccuracy(archivedPhys, 'demo-subj-9702')).toEqual([])
+    const physDetailArchived = buildDemoSubjectDetail(archivedPhys, 'demo-subj-9702')!
+    expect(physDetailArchived.groups.flatMap((g) => g.chapters).every((c) => c.avgScore === null)).toBe(true)
+    expect(archivedPhys.papers.some((p) => p.subject_id === 'demo-subj-9702')).toBe(true)
+    expect(buildDemoStatsChapterAccuracy(archivedPhys, 'demo-subj-9709').find((r) => r.chapter_id === 'demo-ch-9709-1')).toMatchObject({
+      total_obtained: 22,
+      total_available: 25,
+    })
+
+    // 5. Switch Math back to full_level (Pure 1 + Pure 3 + Mechanics + Stats 1) and restore Physics -> evidence restored
+    const restoredPhys = demoAddSubject(archivedPhys, 'demo-subj-9702').nextState
+    const restoredMath = demoConfigureSubjectRoute(restoredPhys, 'demo-subj-9709', 'full_level', [
+      { component_name: 'Pure 1', paper_number: 1, stage: 'as' },
+      { component_name: 'Pure 3', paper_number: 3, stage: 'a2' },
+      { component_name: 'Mechanics', paper_number: 4, stage: 'as' },
+      { component_name: 'Statistics 1', paper_number: 5, stage: 'a2' },
+    ]).nextState
+
+    const restoredStats = buildDemoStatsChapterAccuracy(restoredMath, 'demo-subj-9709')
+    expect(restoredStats.find((r) => r.chapter_id === 'demo-ch-9709-5')).toMatchObject({
+      total_obtained: 42,
+      total_available: 55,
+    })
+    expect(restoredStats.find((r) => r.chapter_id === 'demo-ch-9709-6')).toMatchObject({
+      total_obtained: 24,
+      total_available: 35,
+    })
+    expect(buildDemoStatsChapterAccuracy(restoredMath, 'demo-subj-9702').length).toBeGreaterThan(0)
   })
 })

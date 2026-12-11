@@ -5,7 +5,15 @@ import { Unlock, Settings, Award, AlertCircle, CheckCircle2 } from 'lucide-react
 import ReadinessBar from './readiness-bar'
 import A2TransitionModal from './a2-transition-modal'
 import RouteSetupSheet from './route-setup-sheet'
-import type { Subject, UserSubject, SubjectPaperSelection, SubjectStageResult } from '@/types'
+import type {
+  A2TransitionInput,
+  PaperSelectionInput,
+  StudyRoute,
+  Subject,
+  SubjectPaperSelection,
+  SubjectStageResult,
+  UserSubject,
+} from '@/types'
 
 interface Props {
   enrollment: UserSubject
@@ -14,6 +22,15 @@ interface Props {
   a2Readiness: number | null
   paperSelections?: SubjectPaperSelection[]
   stageResults?: SubjectStageResult[]
+  demoMode?: boolean
+  readinessDisclosure?: string
+  onConfigureRouteDemo?: (input: {
+    route: StudyRoute
+    paperSelections: PaperSelectionInput[]
+  }) => Promise<{ success?: boolean; error?: string }> | { success?: boolean; error?: string }
+  onTransitionA2Demo?: (
+    input: Omit<A2TransitionInput, 'userSubjectId'>
+  ) => Promise<{ success?: boolean; error?: string }> | { success?: boolean; error?: string }
 }
 
 const SESSION_MAP: Record<string, string> = {
@@ -29,6 +46,10 @@ export default function StageReadinessPanel({
   a2Readiness,
   paperSelections = [],
   stageResults = [],
+  demoMode = false,
+  readinessDisclosure,
+  onConfigureRouteDemo,
+  onTransitionA2Demo,
 }: Props) {
   const [showA2Modal, setShowA2Modal] = useState(false)
   const [showRouteModal, setShowRouteModal] = useState(false)
@@ -261,6 +282,7 @@ export default function StageReadinessPanel({
               <AlertCircle size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
               <span>
                 Overall Projection: <strong style={{ color: 'var(--text-secondary)' }}>Projection unavailable</strong> (official weighting & boundary calibration pending)
+                {readinessDisclosure ? ` · ${readinessDisclosure}` : ''}
               </span>
             </div>
           </div>
@@ -274,6 +296,8 @@ export default function StageReadinessPanel({
           enrollment={enrollment}
           subject={subject}
           paperSelections={paperSelections}
+          demoMode={demoMode}
+          onSubmitDemo={onTransitionA2Demo}
         />
       )}
 
@@ -284,6 +308,8 @@ export default function StageReadinessPanel({
           enrollment={enrollment}
           subject={subject}
           initialPaperSelections={paperSelections}
+          demoMode={demoMode}
+          onSubmitDemo={onConfigureRouteDemo}
         />
       )}
     </div>

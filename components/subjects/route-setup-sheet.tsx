@@ -20,6 +20,11 @@ interface Props {
   enrollment: UserSubject
   subject: Subject
   initialPaperSelections?: PaperSelectionInput[]
+  demoMode?: boolean
+  onSubmitDemo?: (input: {
+    route: StudyRoute
+    paperSelections: PaperSelectionInput[]
+  }) => Promise<{ success?: boolean; error?: string }> | { success?: boolean; error?: string }
 }
 
 const ROUTE_OPTIONS: Array<{
@@ -58,6 +63,8 @@ export default function RouteSetupSheet({
   enrollment,
   subject,
   initialPaperSelections = [],
+  demoMode = false,
+  onSubmitDemo,
 }: Props) {
   const [selectedRoute, setSelectedRoute] = useState<StudyRoute>(
     enrollment.study_route === 'unconfirmed' ? 'staged' : enrollment.study_route
@@ -100,19 +107,30 @@ export default function RouteSetupSheet({
       }
     }
 
+    if (demoMode && !onSubmitDemo) {
+      setError('Demo route handler is unavailable.')
+      return
+    }
+
     setError(null)
     startTransition(async () => {
-      const res = await configureSubjectRoute({
-        userSubjectId: enrollment.id,
-        route: selectedRoute,
-        paperSelections,
-      })
+      try {
+        const res = demoMode
+          ? await onSubmitDemo!({ route: selectedRoute, paperSelections })
+          : await configureSubjectRoute({
+              userSubjectId: enrollment.id,
+              route: selectedRoute,
+              paperSelections,
+            })
 
-      if (res.error) {
-        setError(res.error)
-      } else {
-        invalidateSessionCache(enrollment.subject_id)
-        onClose()
+        if (res.error) {
+          setError(res.error)
+        } else {
+          if (!demoMode) invalidateSessionCache(enrollment.subject_id)
+          onClose()
+        }
+      } catch {
+        setError('Unable to update demo route right now.')
       }
     })
   }
@@ -145,7 +163,7 @@ export default function RouteSetupSheet({
         </div>
 
         {/* Body */}
-        <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div style={{ padding: 'clamp(16px, 4vw, 24px)', display: 'flex', flexDirection: 'column', gap: 20 }}>
           {error && (
             <div
               role="alert"
@@ -264,10 +282,11 @@ export default function RouteSetupSheet({
         {/* Footer */}
         <div
           style={{
-            padding: '16px 24px',
+            padding: '16px clamp(16px, 4vw, 24px)',
             borderTop: '1px solid var(--border-subtle)',
             display: 'flex',
             justifyContent: 'flex-end',
+            flexWrap: 'wrap',
             gap: 12,
           }}
         >

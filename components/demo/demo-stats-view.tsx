@@ -2,10 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { PracticeTrend } from '@/components/papers/practice-workspace'
-import { SubjectFilterTabs } from '@/components/papers/subject-filter-tabs'
-import { LazyChapterAccuracyChart } from '@/components/papers/paper-charts'
-import { StudyIndicators } from '@/components/papers/study-indicators'
+import { StatsWorkspace } from '@/components/papers/stats-workspace'
 import { useDemo } from '@/lib/demo/provider'
 import {
   buildDemoStatsChapterAccuracy,
@@ -18,12 +15,14 @@ export function DemoStatsView() {
   const { state } = useDemo()
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null)
 
-  const bundles = buildDemoCatalogue(state.seedDate)
+  const bundles = buildDemoCatalogue(state.seedDate, state.subjectEnrollments)
   const subjects = bundles.map((b) => ({
     id: b.subject.id,
     name: b.subject.name,
     color_hex: b.subject.color_hex,
     code: b.subject.code,
+    stage: b.enrollment.current_stage,
+    study_route: b.enrollment.study_route,
   }))
 
   const overview = buildDemoStatsOverview(state, selectedSubjectId)
@@ -31,25 +30,16 @@ export function DemoStatsView() {
   const studyIndicators = buildDemoStatsStudyIndicators(state, selectedSubjectId)
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 12,
-        }}
-      >
-        <div>
-          <h1 className="text-heading-1" style={{ margin: 0 }}>
-            Stats &amp; Analytics
-          </h1>
-          <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-            Mark-weighted trends, chapter accuracy, and practice-informed study indicators.
-          </p>
-        </div>
-
+    <StatsWorkspace
+      userId="demo-student"
+      subjects={subjects}
+      initialSubjectId={selectedSubjectId}
+      initialOverview={overview}
+      initialChapterAccuracy={chapterAccuracy}
+      initialStudyIndicators={studyIndicators}
+      demoMode
+      readinessDisclosure="Demo readiness and analytics are browser-local estimates."
+      headerAction={
         <Link
           href="/demo/logs"
           className="btn btn-primary touch-target-btn"
@@ -57,79 +47,8 @@ export function DemoStatsView() {
         >
           Log practice
         </Link>
-      </div>
-
-      <SubjectFilterTabs
-        subjects={subjects}
-        activeId={selectedSubjectId}
-        basePath="/demo/stats"
-        onSelect={setSelectedSubjectId}
-      />
-
-      {/* Summary Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
-        {overview.summaryStats.map((stat) => (
-          <div key={stat.label} className="card" style={{ padding: 18 }}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{stat.label}</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: 4, color: 'var(--text-primary)' }}>
-              {stat.value}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Score Trend */}
-      <PracticeTrend
-        points={overview.trend}
-        subjects={overview.trendSubjects}
-        preferredSubjectId={selectedSubjectId}
-      />
-
-      {/* Component Breakdown (when a subject is selected) */}
-      {selectedSubjectId && overview.componentStats.length > 0 && (
-        <section className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <h2 className="text-heading-3" style={{ margin: 0 }}>
-            Component Breakdown · {overview.activeSubjectName}
-          </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-            {overview.componentStats.map((comp) => (
-              <div
-                key={comp.label}
-                style={{
-                  padding: 14,
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>{comp.label}</div>
-                <div style={{ fontSize: '1.2rem', fontWeight: 700, marginTop: 4 }}>
-                  {comp.markWeightedAccuracyPct !== null ? `${comp.markWeightedAccuracyPct.toFixed(1)}%` : '—'}
-                </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                  {comp.count} {comp.count === 1 ? 'paper' : 'papers'}
-                  {comp.ranking ? ` · ${comp.ranking}` : ''}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Chapter Accuracy */}
-      {selectedSubjectId ? (
-        <LazyChapterAccuracyChart data={chapterAccuracy} />
-      ) : (
-        <div className="card" style={{ padding: 18, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-          Select a subject tab above to inspect per-chapter accuracy breakdown.
-        </div>
-      )}
-
-      {/* Study Indicators */}
-      <StudyIndicators
-        indicators={studyIndicators}
-        activeSubjectName={overview.activeSubjectName}
-      />
-    </div>
+      }
+      onSelectSubjectDemo={setSelectedSubjectId}
+    />
   )
 }

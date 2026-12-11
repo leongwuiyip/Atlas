@@ -6,23 +6,30 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import type { CompleteMissionResult } from '@/lib/actions/dashboard'
-import type { TargetGrade } from '@/types'
+import type { A2TransitionInput, PaperSelectionInput, StudyRoute, TargetGrade } from '@/types'
 import type { NotesStatus, ReplaceMissionResult, UndoMissionResult } from '@/types/database'
 import type { PracticeCreateInput, PracticeUpdateInput } from '@/types/practice-sessions'
 import {
+  demoAddSubject,
+  demoArchiveSubject,
   demoCompleteMission,
+  demoConfigureSubjectRoute,
   demoDeletePaper,
   demoDeletePracticeSession,
   demoLogFullPaper,
   demoLogQuestionPractice,
   demoReplaceMission,
+  demoTransitionToA2,
   demoUndoMission,
   demoUpdateChapterConfidence,
   demoUpdateChapterNotes,
+  demoUpdateExamDate,
+  demoUpdateFullPaper,
   demoUpdatePaperQuestions,
   demoUpdateQuestionPractice,
   demoUpdateTargetGrade,
@@ -43,9 +50,10 @@ export interface DemoContextValue {
   completeMission: (missionId: string) => { result?: CompleteMissionResult; error?: string }
   undoMission: (missionId: string) => { result?: UndoMissionResult; error?: string }
   replaceMission: (missionId: string) => { result?: ReplaceMissionResult; error?: string }
-  updateChapterNotes: (chapterId: string, notesStatus: NotesStatus) => void
-  updateChapterConfidence: (chapterId: string, confidence: number | null) => void
+  updateChapterNotes: (chapterId: string, notesStatus: NotesStatus) => { error?: string }
+  updateChapterConfidence: (chapterId: string, confidence: number | null) => { error?: string }
   logFullPaper: (input: DemoFullPaperInput) => { paperId?: string; error?: string }
+  updateFullPaper: (paperId: string, input: DemoFullPaperInput) => { error?: string }
   logQuestionPractice: (input: PracticeCreateInput) => { sessionId?: string; error?: string }
   updateQuestionPractice: (input: PracticeUpdateInput) => { error?: string }
   updatePaperQuestions: (
@@ -53,8 +61,20 @@ export interface DemoContextValue {
     questions: { questionNumber?: string | null; chapterId: string; marksObtained: number; marksAvailable: number }[]
   ) => { error?: string }
   updateTargetGrade: (subjectId: string, grade: TargetGrade) => { error?: string }
-  deletePaper: (paperId: string) => void
-  deletePracticeSession: (sessionId: string) => void
+  addSubject: (subjectId: string) => { enrollmentId?: string; error?: string }
+  archiveSubject: (enrollmentOrSubjectId: string) => { error?: string }
+  configureSubjectRoute: (
+    subjectId: string,
+    route: StudyRoute,
+    paperSelections: PaperSelectionInput[]
+  ) => { error?: string }
+  transitionToA2: (
+    subjectId: string,
+    input: Omit<A2TransitionInput, 'userSubjectId'>
+  ) => { error?: string }
+  updateExamDate: (subjectId: string, examDate: string | null) => { error?: string }
+  deletePaper: (paperId: string) => { error?: string }
+  deletePracticeSession: (sessionId: string) => { error?: string }
   resetDemo: () => void
   dismissTour: () => void
   openTour: () => void
@@ -71,6 +91,7 @@ export function DemoProvider({
   initialSeedDate?: string
 }) {
   const [state, setState] = useState<DemoState>(() => createDemoSeedState(initialSeedDate))
+  const stateRef = useRef<DemoState>(state)
   const [hydrated, setHydrated] = useState(false)
   const [storageStatus, setStorageStatus] = useState<DemoStorageStatus>('persisted')
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -78,6 +99,7 @@ export function DemoProvider({
 
   useEffect(() => {
     const loaded = loadDemoState()
+    stateRef.current = loaded.state
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState(loaded.state)
     setStorageStatus(loaded.status)
@@ -96,6 +118,7 @@ export function DemoProvider({
         setStatusMessage(check.error)
         return { ok: false, error: check.error }
       }
+      stateRef.current = next
       setState(next)
       const writeStatus = saveDemoState(next, check.serialized)
       setStorageStatus(writeStatus)
@@ -144,16 +167,20 @@ export function DemoProvider({
 
   const updateChapterNotes = useCallback(
     (chapterId: string, notesStatus: NotesStatus) => {
-      commitState(demoUpdateChapterNotes(state, chapterId, notesStatus))
+      const committed = commitState(demoUpdateChapterNotes(stateRef.current, chapterId, notesStatus))
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
-    [state, commitState]
+    [commitState]
   )
 
   const updateChapterConfidence = useCallback(
     (chapterId: string, confidence: number | null) => {
-      commitState(demoUpdateChapterConfidence(state, chapterId, confidence))
+      const committed = commitState(demoUpdateChapterConfidence(stateRef.current, chapterId, confidence))
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
-    [state, commitState]
+    [commitState]
   )
 
   const logFullPaper = useCallback(
@@ -214,22 +241,93 @@ export function DemoProvider({
     [state, commitState]
   )
 
-  const deletePaper = useCallback(
-    (paperId: string) => {
-      commitState(demoDeletePaper(state, paperId))
+  const updateFullPaper = useCallback(
+    (paperId: string, input: DemoFullPaperInput) => {
+      const outcome = demoUpdateFullPaper(state, paperId, input)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
     [state, commitState]
+  )
+
+  const addSubject = useCallback(
+    (subjectId: string) => {
+      const outcome = demoAddSubject(state, subjectId)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return { enrollmentId: outcome.enrollmentId }
+    },
+    [state, commitState]
+  )
+
+  const archiveSubject = useCallback(
+    (enrollmentOrSubjectId: string) => {
+      const outcome = demoArchiveSubject(state, enrollmentOrSubjectId)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [state, commitState]
+  )
+
+  const configureSubjectRoute = useCallback(
+    (subjectId: string, route: StudyRoute, paperSelections: PaperSelectionInput[]) => {
+      const outcome = demoConfigureSubjectRoute(state, subjectId, route, paperSelections)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [state, commitState]
+  )
+
+  const transitionToA2 = useCallback(
+    (subjectId: string, input: Omit<A2TransitionInput, 'userSubjectId'>) => {
+      const outcome = demoTransitionToA2(state, subjectId, input)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [state, commitState]
+  )
+
+  const updateExamDate = useCallback(
+    (subjectId: string, examDate: string | null) => {
+      const outcome = demoUpdateExamDate(state, subjectId, examDate)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [state, commitState]
+  )
+
+  const deletePaper = useCallback(
+    (paperId: string) => {
+      const committed = commitState(demoDeletePaper(stateRef.current, paperId))
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [commitState]
   )
 
   const deletePracticeSession = useCallback(
     (sessionId: string) => {
-      commitState(demoDeletePracticeSession(state, sessionId))
+      const committed = commitState(demoDeletePracticeSession(stateRef.current, sessionId))
+      if (!committed.ok) return { error: committed.error }
+      return {}
     },
-    [state, commitState]
+    [commitState]
   )
 
   const resetDemo = useCallback(() => {
     const reset = resetDemoStorage()
+    stateRef.current = reset.state
     setState(reset.state)
     setStorageStatus(reset.status)
     setStatusMessage(
@@ -274,10 +372,16 @@ export function DemoProvider({
       updateChapterNotes,
       updateChapterConfidence,
       logFullPaper,
+      updateFullPaper,
       logQuestionPractice,
       updateQuestionPractice,
       updatePaperQuestions,
       updateTargetGrade,
+      addSubject,
+      archiveSubject,
+      configureSubjectRoute,
+      transitionToA2,
+      updateExamDate,
       deletePaper,
       deletePracticeSession,
       resetDemo,
@@ -298,10 +402,16 @@ export function DemoProvider({
       updateChapterNotes,
       updateChapterConfidence,
       logFullPaper,
+      updateFullPaper,
       logQuestionPractice,
       updateQuestionPractice,
       updatePaperQuestions,
       updateTargetGrade,
+      addSubject,
+      archiveSubject,
+      configureSubjectRoute,
+      transitionToA2,
+      updateExamDate,
       deletePaper,
       deletePracticeSession,
       resetDemo,

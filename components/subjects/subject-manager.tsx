@@ -7,6 +7,7 @@ import { Dialog } from '@/components/ui/dialog'
 import {
   addSubjectEnrollment,
   archiveSubjectEnrollment,
+  type SubjectEnrollmentMutationResult,
   type SubjectWithProgress,
 } from '@/lib/actions/subjects'
 import {
@@ -20,6 +21,9 @@ import type { Subject } from '@/types'
 interface SubjectManagerProps {
   activeSubjects: SubjectWithProgress[]
   availableSubjects: Subject[]
+  demoMode?: boolean
+  onAddDemo?: (subjectId: string) => Promise<SubjectEnrollmentMutationResult> | SubjectEnrollmentMutationResult
+  onArchiveDemo?: (enrollmentId: string) => Promise<SubjectEnrollmentMutationResult> | SubjectEnrollmentMutationResult
 }
 
 type ManagedEnrollment = Pick<SubjectWithProgress, 'enrollment' | 'subject'>
@@ -27,6 +31,9 @@ type ManagedEnrollment = Pick<SubjectWithProgress, 'enrollment' | 'subject'>
 export default function SubjectManager({
   activeSubjects,
   availableSubjects,
+  demoMode = false,
+  onAddDemo,
+  onArchiveDemo,
 }: SubjectManagerProps) {
   const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
@@ -48,41 +55,63 @@ export default function SubjectManager({
   }
 
   const handleAdd = (subject: Subject) => {
+    if (demoMode && !onAddDemo) {
+      setError('Demo subject handler is unavailable.')
+      return
+    }
     setError(null)
     setPendingSubjectId(subject.id)
 
     startTransition(async () => {
-      const result = await addSubjectEnrollment(subject.id)
-      if (result.error) {
-        setError(result.error)
-        setPendingSubjectId(null)
-        return
-      }
+      try {
+        const result = demoMode
+          ? await onAddDemo!(subject.id)
+          : await addSubjectEnrollment(subject.id)
+        if (result.error) {
+          setError(result.error)
+          setPendingSubjectId(null)
+          return
+        }
 
-      setPendingSubjectId(null)
-      setIsOpen(false)
-      router.refresh()
+        setPendingSubjectId(null)
+        setIsOpen(false)
+        if (!demoMode) router.refresh()
+      } catch {
+        setError('Unable to add demo subject right now.')
+        setPendingSubjectId(null)
+      }
     })
   }
 
   const handleRemove = () => {
     if (!confirmingRemoval) return
+    if (demoMode && !onArchiveDemo) {
+      setError('Demo archive handler is unavailable.')
+      return
+    }
 
     setError(null)
     setPendingSubjectId(confirmingRemoval.subject.id)
 
     startTransition(async () => {
-      const result = await archiveSubjectEnrollment(confirmingRemoval.enrollment.id)
-      if (result.error) {
-        setError(result.error)
-        setPendingSubjectId(null)
-        return
-      }
+      try {
+        const result = demoMode
+          ? await onArchiveDemo!(confirmingRemoval.enrollment.id)
+          : await archiveSubjectEnrollment(confirmingRemoval.enrollment.id)
+        if (result.error) {
+          setError(result.error)
+          setPendingSubjectId(null)
+          return
+        }
 
-      setPendingSubjectId(null)
-      setConfirmingRemoval(null)
-      setIsOpen(false)
-      router.refresh()
+        setPendingSubjectId(null)
+        setConfirmingRemoval(null)
+        setIsOpen(false)
+        if (!demoMode) router.refresh()
+      } catch {
+        setError('Unable to archive demo subject right now.')
+        setPendingSubjectId(null)
+      }
     })
   }
 
