@@ -2,11 +2,11 @@
 
 import Link from 'next/link'
 import { useMemo, useRef, useState } from 'react'
-import { Layers, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Layers, Plus, Trash2 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { LogsWorkspace } from '@/components/papers/logs-workspace'
 import { LogPaperModal } from '@/components/papers/log-paper-modal'
-import { formatDateOnly } from '@/lib/date'
+import { PaperCard } from '@/components/papers/paper-card'
 import { useDemo } from '@/lib/demo/provider'
 import {
   buildDemoLogsData,
@@ -250,95 +250,46 @@ export function DemoLogsView() {
           ) : (
             papers.map((paper) => {
               const qCount = paperQuestions.filter((q) => q.paper_id === paper.id).length
+              const subjectActive = catalogue.some((b) => b.subject.id === paper.subject_id)
+              const canEditPaper = paper.paper_number !== null && subjectActive
               return (
-                <article
+                <PaperCard
                   key={paper.id}
-                  className="card"
-                  style={{
-                    padding: '16px 18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: '1 1 240px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: '50%',
-                          background: paper.subjects?.color_hex ?? 'var(--accent-primary)',
+                  paper={paper}
+                  timeZone="UTC"
+                  demoMode
+                  demoAdapter={{
+                    itemCount: qCount,
+                    notes: paper.notes,
+                    editDisabled: !canEditPaper,
+                    editTitle:
+                      paper.paper_number === null
+                        ? 'Legacy papers without paper identity cannot be edited'
+                        : !subjectActive
+                          ? 'Restore this subject to edit its paper'
+                          : 'Edit full paper',
+                    onEdit: () => openEditFullPaperModal(paper),
+                    onDelete: () => {
+                      const outcome = deletePaper(paper.id)
+                      if (outcome?.error) setActionNotice(outcome.error)
+                    },
+                    extraActions: (
+                      <button
+                        type="button"
+                        className="btn btn-ghost paper-action-btn"
+                        aria-label={`Question breakdown for ${paper.paper_code}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          openBreakdownModal(paper)
                         }}
-                      />
-                      <strong style={{ fontSize: '0.95rem' }}>{paper.paper_code}</strong>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {paper.subjects?.name} · {paper.stage?.toUpperCase() ?? 'Untagged'}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                      {formatDateOnly(paper.attempted_at, { day: 'numeric', month: 'short', year: 'numeric' })} ·{' '}
-                      {paper.score_raw}/{paper.score_max} marks ({formatPercent(paper.accuracy_pct)}) ·{' '}
-                      {qCount} {qCount === 1 ? 'chapter item' : 'chapter items'}
-                    </div>
-                    {paper.notes && (
-                      <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {paper.notes}
-                      </p>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    {(() => {
-                      const subjectActive = catalogue.some((b) => b.subject.id === paper.subject_id)
-                      const canEditPaper = paper.paper_number !== null && subjectActive
-                      return (
-                        <button
-                          type="button"
-                          className="btn btn-ghost touch-target-btn"
-                          aria-label={`Edit paper ${paper.paper_code}`}
-                          disabled={!canEditPaper}
-                          title={
-                            paper.paper_number === null
-                              ? 'Legacy papers without paper identity cannot be edited'
-                              : !subjectActive
-                                ? 'Restore this subject to edit its paper'
-                                : 'Edit full paper'
-                          }
-                          onClick={() => openEditFullPaperModal(paper)}
-                          style={{ minHeight: 44, fontSize: '0.8rem', gap: 6, opacity: canEditPaper ? 1 : 0.45 }}
-                        >
-                          <Pencil size={14} aria-hidden="true" />
-                          <span>Edit</span>
-                        </button>
-                      )
-                    })()}
-                    <button
-                      type="button"
-                      className="btn btn-ghost touch-target-btn"
-                      aria-label={`Question breakdown for ${paper.paper_code}`}
-                      onClick={() => openBreakdownModal(paper)}
-                      style={{ minHeight: 44, fontSize: '0.8rem', gap: 6 }}
-                    >
-                      <Layers size={14} aria-hidden="true" />
-                      <span>Breakdown ({qCount})</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost touch-target-btn"
-                      aria-label={`Delete paper ${paper.paper_code}`}
-                      onClick={() => {
-                        const outcome = deletePaper(paper.id)
-                        if (outcome?.error) setActionNotice(outcome.error)
-                      }}
-                      style={{ minHeight: 44, color: 'var(--text-muted)' }}
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-                </article>
+                        style={{ minHeight: 44, fontSize: '0.8rem', gap: 6, padding: '0 10px' }}
+                      >
+                        <Layers size={14} aria-hidden="true" />
+                        <span>Breakdown ({qCount})</span>
+                      </button>
+                    ),
+                  }}
+                />
               )
             })
           )}
@@ -435,11 +386,11 @@ export function DemoLogsView() {
         titleId="demo-breakdown-title"
         showCloseButton
         closeButtonAriaLabel="Close paper breakdown dialog"
-        maxWidth={600}
+        maxWidth={680}
       >
         {breakdownPaper && (
           <form onSubmit={handleBreakdownSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 'clamp(18px, 4vw, 24px)' }}>
-            <div style={{ paddingRight: 40 }}>
+            <div style={{ paddingRight: 48 }}>
               <h2 id="demo-breakdown-title" className="text-heading-2" style={{ margin: 0 }}>
                 Question Breakdown · {breakdownPaper.paper_code}
               </h2>
@@ -470,7 +421,26 @@ export function DemoLogsView() {
               </p>
             )}
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {breakdownRows.length > 0 && (
+              <div className="paper-question-headers" aria-hidden="true">
+                {['Q#', 'Chapter', 'Got', '', 'Max', ''].map((h, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      fontSize: '0.6875rem',
+                      fontWeight: 600,
+                      color: 'var(--text-muted)',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.06em',
+                    }}
+                  >
+                    {h}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {breakdownRows.map((row, idx) => {
                 const isIneligibleSaved =
                   Boolean(row.chapterId) &&
@@ -481,135 +451,160 @@ export function DemoLogsView() {
                   : undefined
 
                 return (
-                <div
-                  key={row.key}
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                    alignItems: 'flex-end',
-                  }}
-                >
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '0 1 88px', minWidth: 72 }}>
-                    Q#
-                    <input
-                      className="input"
-                      type="text"
-                      maxLength={40}
-                      disabled={!breakdownEligibility?.editable}
-                      aria-label={`Breakdown row ${idx + 1} question number`}
-                      placeholder="Unlabeled"
-                      value={row.questionNumber}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setBreakdownRows((prev) =>
-                          prev.map((r) => (r.key === row.key ? { ...r, questionNumber: val } : r))
-                        )
-                      }}
-                    />
-                  </label>
+                <div key={row.key} className="paper-question-row">
+                  <input
+                    className="input paper-question-qnum"
+                    type="text"
+                    maxLength={40}
+                    disabled={!breakdownEligibility?.editable}
+                    aria-label={`Breakdown row ${idx + 1} question number`}
+                    placeholder="—"
+                    value={row.questionNumber}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setBreakdownRows((prev) =>
+                        prev.map((r) => (r.key === row.key ? { ...r, questionNumber: val } : r))
+                      )
+                    }}
+                    style={{
+                      height: 44,
+                      minHeight: 44,
+                      padding: '0 4px',
+                      textAlign: 'center',
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '0.8125rem',
+                    }}
+                  />
 
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 200px', minWidth: 0 }}>
-                    Chapter {idx + 1}
-                    <select
-                      className="input"
-                      aria-label={`Breakdown row ${idx + 1} chapter`}
-                      disabled={!breakdownEligibility?.editable}
-                      value={row.chapterId}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setBreakdownRows((prev) =>
-                          prev.map((r) => (r.key === row.key ? { ...r, chapterId: val } : r))
-                        )
-                      }}
-                    >
-                      {(breakdownEligibility?.editable || row.wasUnmapped) && (
-                        <option value="">
-                          {row.wasUnmapped ? 'Unmapped (select eligible chapter…)' : 'Select chapter…'}
-                        </option>
-                      )}
-                      {isIneligibleSaved && (
-                        <option value={row.chapterId} disabled>
-                          {ineligibleSavedChapter
-                            ? `Ch ${ineligibleSavedChapter.number}: ${ineligibleSavedChapter.title} · no longer eligible`
-                            : `Saved chapter (${row.chapterId}) · no longer eligible`}
-                        </option>
-                      )}
-                      {(breakdownEligibility?.editable
-                        ? breakdownEligibleChapters
-                        : breakdownBundle?.chapters ?? []
-                      ).map((ch) => (
-                        <option key={ch.id} value={ch.id}>
-                          Ch {ch.number}: {ch.title}
-                        </option>
-                      ))}
-                    </select>
-                    {row.wasUnmapped && row.chapterId === '' && (
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                        Currently unmapped — select an eligible chapter before saving.
-                      </span>
+                  <select
+                    className="input paper-question-chapter"
+                    aria-label={`Breakdown row ${idx + 1} chapter`}
+                    disabled={!breakdownEligibility?.editable}
+                    value={row.chapterId}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setBreakdownRows((prev) =>
+                        prev.map((r) => (r.key === row.key ? { ...r, chapterId: val } : r))
+                      )
+                    }}
+                    style={{
+                      height: 44,
+                      minHeight: 44,
+                      padding: '0 6px',
+                      fontSize: '0.75rem',
+                      minWidth: 0,
+                    }}
+                  >
+                    {(breakdownEligibility?.editable || row.wasUnmapped) && (
+                      <option value="">
+                        {row.wasUnmapped ? 'Unmapped (select eligible chapter…)' : 'Select chapter…'}
+                      </option>
                     )}
                     {isIneligibleSaved && (
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                        No longer eligible for this paper — select an eligible chapter or remove this row.
-                      </span>
+                      <option value={row.chapterId} disabled>
+                        {ineligibleSavedChapter
+                          ? `Ch ${ineligibleSavedChapter.number}: ${ineligibleSavedChapter.title} · no longer eligible`
+                          : `Saved chapter (${row.chapterId}) · no longer eligible`}
+                      </option>
                     )}
-                  </label>
+                    {(breakdownEligibility?.editable
+                      ? breakdownEligibleChapters
+                      : breakdownBundle?.chapters ?? []
+                    ).map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        Ch {ch.number}: {ch.title}
+                      </option>
+                    ))}
+                  </select>
 
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 88px', minWidth: 76 }}>
-                    Obtained
-                    <input
-                      className="input"
-                      type="number"
-                      min={0}
-                      step="0.5"
-                      disabled={!breakdownEligibility?.editable}
-                      aria-label={`Breakdown row ${idx + 1} obtained marks`}
-                      value={row.marksObtained}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setBreakdownRows((prev) =>
-                          prev.map((r) => (r.key === row.key ? { ...r, marksObtained: val } : r))
-                        )
-                      }}
-                    />
-                  </label>
+                  <input
+                    className="input paper-question-got"
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    disabled={!breakdownEligibility?.editable}
+                    aria-label={`Breakdown row ${idx + 1} obtained marks`}
+                    placeholder="0"
+                    value={row.marksObtained}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setBreakdownRows((prev) =>
+                        prev.map((r) => (r.key === row.key ? { ...r, marksObtained: val } : r))
+                      )
+                    }}
+                    style={{
+                      height: 44,
+                      minHeight: 44,
+                      padding: '0 4px',
+                      textAlign: 'center',
+                      fontSize: '0.8125rem',
+                    }}
+                  />
 
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', flex: '1 1 88px', minWidth: 76 }}>
-                    Available
-                    <input
-                      className="input"
-                      type="number"
-                      min={1}
-                      step="0.5"
-                      disabled={!breakdownEligibility?.editable}
-                      aria-label={`Breakdown row ${idx + 1} available marks`}
-                      value={row.marksAvailable}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setBreakdownRows((prev) =>
-                          prev.map((r) => (r.key === row.key ? { ...r, marksAvailable: val } : r))
-                        )
-                      }}
-                    />
-                  </label>
+                  <div
+                    className="paper-question-slash"
+                    style={{ color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.75rem' }}
+                  >
+                    /
+                  </div>
+
+                  <input
+                    className="input paper-question-max"
+                    type="number"
+                    min={1}
+                    step="0.5"
+                    disabled={!breakdownEligibility?.editable}
+                    aria-label={`Breakdown row ${idx + 1} available marks`}
+                    placeholder="Max"
+                    value={row.marksAvailable}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setBreakdownRows((prev) =>
+                        prev.map((r) => (r.key === row.key ? { ...r, marksAvailable: val } : r))
+                      )
+                    }}
+                    style={{
+                      height: 44,
+                      minHeight: 44,
+                      padding: '0 4px',
+                      textAlign: 'center',
+                      fontSize: '0.8125rem',
+                    }}
+                  />
 
                   {breakdownEligibility?.editable && (
                     <button
                       type="button"
-                      className="btn btn-ghost touch-target-btn"
+                      className="btn btn-ghost paper-question-remove touch-target-btn"
                       aria-label={`Remove breakdown row ${idx + 1}`}
                       onClick={() =>
                         setBreakdownRows((prev) => prev.filter((r) => r.key !== row.key))
                       }
-                      style={{ minHeight: 44, color: 'var(--text-muted)' }}
+                      style={{
+                        height: 44,
+                        width: 44,
+                        minWidth: 44,
+                        minHeight: 44,
+                        padding: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--danger)',
+                      }}
                     >
-                      <Trash2 size={14} aria-hidden="true" />
+                      <Trash2 size={16} aria-hidden="true" />
                     </button>
+                  )}
+
+                  {row.wasUnmapped && row.chapterId === '' && (
+                    <span style={{ gridColumn: '1 / -1', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      Currently unmapped — select an eligible chapter before saving.
+                    </span>
+                  )}
+                  {isIneligibleSaved && (
+                    <span style={{ gridColumn: '1 / -1', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      No longer eligible for this paper — select an eligible chapter or remove this row.
+                    </span>
                   )}
                 </div>
                 )
@@ -642,7 +637,7 @@ export function DemoLogsView() {
             )}
 
             <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Full-paper header editing, paper stage re-tagging, and standalone paper-detail routes are disabled in demo mode.
+              Paper stage re-tagging and standalone paper-detail routes remain disabled in demo mode.
             </p>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>

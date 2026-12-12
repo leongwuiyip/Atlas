@@ -714,7 +714,7 @@ export function LogPaperModal({
         overflow: 'hidden',
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0, flex: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0, minHeight: 0, flex: 1 }}>
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'var(--space-4) var(--space-6)', paddingRight: 56, borderBottom: '1px solid var(--border-subtle)' }}>
           <div>
@@ -774,7 +774,7 @@ export function LogPaperModal({
 
         {/* Step 1: Paper metadata */}
         {step === 1 && (
-          <div style={{ padding: 'clamp(16px, 4vw, 24px)', overflowY: 'auto', minHeight: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ padding: 'clamp(16px, 4vw, 24px)', overflowY: 'auto', minWidth: 0, minHeight: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             {/* Subject selector */}
             <div>
               <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Subject</label>

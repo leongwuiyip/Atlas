@@ -9,14 +9,28 @@ import { invalidateSessionCache } from '@/lib/session-cache'
 import { formatDateOnly } from '@/lib/date'
 import { LazyLogPaperModal } from './lazy-log-paper-modal'
 
+export interface PaperCardDemoAdapter {
+  onEdit?: () => void
+  onDelete?: () => void
+  editDisabled?: boolean
+  editTitle?: string
+  extraActions?: React.ReactNode
+  notes?: string | null
+  itemCount?: number
+}
+
 export function PaperCard({
   paper,
   timeZone,
   pendingStage,
+  demoMode = false,
+  demoAdapter,
 }: {
   paper: PaperWithSubject
   timeZone: string
   pendingStage?: 'as' | 'a2'
+  demoMode?: boolean
+  demoAdapter?: PaperCardDemoAdapter
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [isDeleting,    setIsDeleting]    = useState(false)
@@ -33,6 +47,12 @@ export function PaperCard({
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.stopPropagation()
+    if (demoMode) {
+      if (!isSavingStage && !isDeleting) {
+        demoAdapter?.onDelete?.()
+      }
+      return
+    }
     if (isSavingStage || isDeleting) return
     if (!confirmDelete) {
       setConfirmDelete(true)
@@ -44,11 +64,79 @@ export function PaperCard({
     invalidateSessionCache(paper.subject_id)
   }
 
+  const editDisabled = demoMode
+    ? Boolean(demoAdapter?.editDisabled) || !demoAdapter?.onEdit || isSavingStage || paper.paper_number === null
+    : isSavingStage || paper.paper_number === null
+  const deleteDisabled = demoMode
+    ? !demoAdapter?.onDelete || isSavingStage
+    : isSavingStage
+
   const date = formatDateOnly(paper.attempted_at, {
     day: 'numeric',
     month: 'short',
     year: '2-digit',
   })
+
+  const headerContent = (
+    <>
+      <div
+        style={{
+          fontFamily: 'var(--font-mono)',
+          fontWeight: 700,
+          fontSize: '0.9375rem',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          color: 'var(--text-primary)',
+        }}
+      >
+        {paper.paper_code}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+          {paper.subjects.name}
+        </span>
+        {effectiveStage ? (
+          <span
+            style={{
+              fontSize: '0.65rem',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              padding: '1px 5px',
+              borderRadius: 4,
+              background: effectiveStage === 'a2' ? 'rgba(167, 139, 250, 0.15)' : 'rgba(91, 127, 255, 0.15)',
+              color: effectiveStage === 'a2' ? 'var(--accent-secondary)' : 'var(--accent-primary)',
+            }}
+          >
+            {effectiveStage.toUpperCase()}{isSavingStage ? ' (Saving…)' : ''}
+          </span>
+        ) : (
+          <span
+            style={{
+              fontSize: '0.65rem',
+              fontWeight: 600,
+              padding: '1px 5px',
+              borderRadius: 4,
+              background: 'rgba(255, 171, 0, 0.12)',
+              color: 'var(--warning)',
+            }}
+          >
+            Untagged
+          </span>
+        )}
+        {demoMode && typeof demoAdapter?.itemCount === 'number' && (
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            · {demoAdapter.itemCount} {demoAdapter.itemCount === 1 ? 'chapter item' : 'chapter items'}
+          </span>
+        )}
+      </div>
+      {demoMode && demoAdapter?.notes && (
+        <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+          {demoAdapter.notes}
+        </p>
+      )}
+    </>
+  )
 
   return (
     <>
@@ -60,59 +148,20 @@ export function PaperCard({
           padding: '14px 16px',
         }}
       >
-        {/* Left: paper code + subject + stage as accessible primary link */}
-        <Link
-          href={`/past-papers/${paper.id}`}
-          aria-label={`View attempt for ${paper.paper_code}`}
-          className="paper-card-primary-link"
-        >
-          <div
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontWeight: 700,
-              fontSize: '0.9375rem',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              color: 'var(--text-primary)',
-            }}
+        {/* Left: paper code + subject + stage as accessible primary link (non-link in demo mode) */}
+        {demoMode ? (
+          <div className="paper-card-primary-link">
+            {headerContent}
+          </div>
+        ) : (
+          <Link
+            href={`/past-papers/${paper.id}`}
+            aria-label={`View attempt for ${paper.paper_code}`}
+            className="paper-card-primary-link"
           >
-            {paper.paper_code}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              {paper.subjects.name}
-            </span>
-            {effectiveStage ? (
-              <span
-                style={{
-                  fontSize: '0.65rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  padding: '1px 5px',
-                  borderRadius: 4,
-                  background: effectiveStage === 'a2' ? 'rgba(167, 139, 250, 0.15)' : 'rgba(91, 127, 255, 0.15)',
-                  color: effectiveStage === 'a2' ? 'var(--accent-secondary)' : 'var(--accent-primary)',
-                }}
-              >
-                {effectiveStage.toUpperCase()}{isSavingStage ? ' (Saving…)' : ''}
-              </span>
-            ) : (
-              <span
-                style={{
-                  fontSize: '0.65rem',
-                  fontWeight: 600,
-                  padding: '1px 5px',
-                  borderRadius: 4,
-                  background: 'rgba(255, 171, 0, 0.12)',
-                  color: 'var(--warning)',
-                }}
-              >
-                Untagged
-              </span>
-            )}
-          </div>
-        </Link>
+            {headerContent}
+          </Link>
+        )}
 
         {/* Bottom / secondary row container */}
         <div className="paper-card-bottom-row">
@@ -145,17 +194,29 @@ export function PaperCard({
 
           {/* Actions with accessible mobile touch targets */}
           <div className="paper-card-actions">
+            {demoMode && demoAdapter?.extraActions}
             <button
               type="button"
               onClick={e => {
                 e.stopPropagation()
-                if (!isSavingStage && paper.paper_number !== null) setEditOpen(true)
+                if (editDisabled) return
+                if (demoMode) {
+                  demoAdapter?.onEdit?.()
+                } else {
+                  setEditOpen(true)
+                }
               }}
-              onPointerEnter={() => void import('./log-paper-modal')}
+              onPointerEnter={() => {
+                if (!demoMode) void import('./log-paper-modal')
+              }}
               className="btn btn-ghost paper-action-btn"
-              title={paper.paper_number === null ? 'Edit unavailable (no paper number recorded)' : isSavingStage ? 'Stage update in progress' : 'Edit paper'}
-              disabled={isSavingStage || paper.paper_number === null}
-              aria-label="Edit paper"
+              title={
+                demoMode
+                  ? (demoAdapter?.editTitle ?? (paper.paper_number === null ? 'Edit unavailable (no paper number recorded)' : 'Edit paper'))
+                  : (paper.paper_number === null ? 'Edit unavailable (no paper number recorded)' : isSavingStage ? 'Stage update in progress' : 'Edit paper')
+              }
+              disabled={editDisabled}
+              aria-label={demoMode ? `Edit paper ${paper.paper_code}` : 'Edit paper'}
               style={{
                 width: 44,
                 height: 44,
@@ -165,8 +226,8 @@ export function PaperCard({
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: isSavingStage || paper.paper_number === null ? 'var(--text-disabled, var(--text-muted))' : 'var(--text-muted)',
-                opacity: isSavingStage || paper.paper_number === null ? 0.4 : 1,
+                color: editDisabled ? 'var(--text-disabled, var(--text-muted))' : 'var(--text-muted)',
+                opacity: editDisabled ? 0.4 : 1,
               }}
             >
               <Pencil size={15} />
@@ -175,9 +236,9 @@ export function PaperCard({
               type="button"
               onClick={handleDelete}
               className="btn btn-ghost paper-action-btn"
-              title={isSavingStage ? 'Stage update in progress' : confirmDelete ? 'Click again to confirm delete' : 'Delete paper'}
-              disabled={isSavingStage}
-              aria-label="Delete paper"
+              title={isSavingStage ? 'Stage update in progress' : (!demoMode && confirmDelete) ? 'Click again to confirm delete' : 'Delete paper'}
+              disabled={deleteDisabled}
+              aria-label={demoMode ? `Delete paper ${paper.paper_code}` : 'Delete paper'}
               style={{
                 width: 44,
                 height: 44,
@@ -187,19 +248,19 @@ export function PaperCard({
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: confirmDelete ? 'var(--danger)' : 'var(--text-muted)',
-                background: confirmDelete ? 'rgba(248,113,113,0.1)' : undefined,
-                opacity: isSavingStage ? 0.4 : 1,
+                color: !demoMode && confirmDelete ? 'var(--danger)' : 'var(--text-muted)',
+                background: !demoMode && confirmDelete ? 'rgba(248,113,113,0.1)' : undefined,
+                opacity: deleteDisabled ? 0.4 : 1,
               }}
             >
-              {confirmDelete ? <X size={16} /> : <Trash2 size={15} />}
+              {!demoMode && confirmDelete ? <X size={16} /> : <Trash2 size={15} />}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Edit modal */}
-      {editOpen && paper.paper_number !== null && (
+      {/* Edit modal (signed-in only; demo mode uses explicit demoAdapter.onEdit) */}
+      {!demoMode && editOpen && paper.paper_number !== null && (
         <LazyLogPaperModal
           timeZone={timeZone}
           existingPaperId={paper.id}

@@ -62,9 +62,11 @@ vi.mock('@/lib/actions/practice-sessions', () => ({
 
 const mockLogPaper = vi.fn().mockResolvedValue({ paperId: 'prod-paper-1' })
 const mockUpdatePaper = vi.fn().mockResolvedValue({})
+const mockDeletePaper = vi.fn().mockResolvedValue({})
 vi.mock('@/lib/actions/papers', () => ({
   logPaper: (...args: unknown[]) => mockLogPaper(...args),
   updatePaper: (...args: unknown[]) => mockUpdatePaper(...args),
+  deletePaper: (...args: unknown[]) => mockDeletePaper(...args),
 }))
 
 const mockUpdateChapterStatus = vi.fn().mockResolvedValue({})
@@ -87,6 +89,7 @@ vi.mock('@/lib/session-cache', () => ({
 }))
 
 import NavLink from '@/components/nav-link'
+import { PaperCard } from '@/components/papers/paper-card'
 import SubjectsView from '@/components/subjects/subjects-view'
 import { LogsWorkspace } from '@/components/papers/logs-workspace'
 import { StatsWorkspace } from '@/components/papers/stats-workspace'
@@ -928,12 +931,12 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       </DemoProvider>
     )
 
-    // 1. Existing seeded paper without question_number shows empty input (Unlabeled), never inferred
+    // 1. Existing seeded paper without question_number shows empty input (—), never inferred
     fireEvent.click(await screen.findByRole('button', { name: /Question breakdown for 9709\/12\/M\/J\/24/i }))
     const legacyDlg = await screen.findByRole('dialog')
     const legacyQInput = within(legacyDlg).getByLabelText('Breakdown row 1 question number') as HTMLInputElement
     expect(legacyQInput.value).toBe('')
-    expect(legacyQInput.placeholder).toBe('Unlabeled')
+    expect(legacyQInput.placeholder).toBe('—')
     fireEvent.click(within(legacyDlg).getByRole('button', { name: /Cancel/i }))
 
     // 2. Log a new paper with labelled questions 2(a) and 2(b)
@@ -1697,5 +1700,55 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(mockInvalidateSessionCache).not.toHaveBeenCalled()
     fetchSpy.mockRestore()
+  })
+
+  it('PaperCard in demoMode avoids /past-papers links, fails closed without callbacks, and never calls deletePaper', () => {
+    const samplePaper = {
+      id: 'demo-paper-1',
+      user_id: 'demo-user',
+      subject_id: 'demo-subj-9709',
+      subject_paper_id: null,
+      paper_code: '9709/12/M/J/24',
+      year: 2024,
+      session: 'may_jun' as const,
+      paper_number: 12,
+      stage: 'as' as const,
+      score_raw: 60,
+      score_max: 75,
+      accuracy_pct: 80,
+      time_taken_mins: 75,
+      attempted_at: '2026-12-07',
+      notes: 'Sample note',
+      created_at: '2026-12-07T00:00:00.000Z',
+      subjects: { name: 'Mathematics', code: '9709', color_hex: '#5B7FFF' },
+    }
+
+    const { rerender } = render(
+      <PaperCard paper={samplePaper} timeZone="UTC" demoMode />
+    )
+
+    // No /past-papers link in demoMode
+    expect(screen.queryByRole('link', { name: /View attempt/i })).toBeNull()
+    const editDisabledBtn = screen.getByRole('button', { name: /Edit paper 9709\/12\/M\/J\/24/i }) as HTMLButtonElement
+    const deleteDisabledBtn = screen.getByRole('button', { name: /Delete paper 9709\/12\/M\/J\/24/i }) as HTMLButtonElement
+    expect(editDisabledBtn.disabled).toBe(true)
+    expect(deleteDisabledBtn.disabled).toBe(true)
+
+    const onEdit = vi.fn()
+    const onDelete = vi.fn()
+    rerender(
+      <PaperCard
+        paper={samplePaper}
+        timeZone="UTC"
+        demoMode
+        demoAdapter={{ onEdit, onDelete, itemCount: 2, notes: 'Sample note' }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Edit paper 9709\/12\/M\/J\/24/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Delete paper 9709\/12\/M\/J\/24/i }))
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(onDelete).toHaveBeenCalledTimes(1)
+    expect(mockDeletePaper).not.toHaveBeenCalled()
+    expect(mockInvalidateSessionCache).not.toHaveBeenCalled()
   })
 })
