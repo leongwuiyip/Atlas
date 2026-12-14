@@ -11,7 +11,7 @@ export interface ReleaseInfo {
  * and smoke-verification evidence are tracked separately.
  */
 export const CURRENT_RELEASE: ReleaseInfo = {
-  version: '1.5.0',
+  version: '1.4.0',
   title: 'Target-Grade Marks Planner',
   releaseDate: '2026-12-05',
   changes: [

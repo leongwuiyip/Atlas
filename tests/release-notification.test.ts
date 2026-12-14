@@ -49,7 +49,7 @@ describe('Release Notification State', () => {
     expect(shouldShowReleaseNotification('1.3.2', '1.3.2')).toBe(false)
     expect(shouldShowReleaseNotification('1.3.3', '1.3.3')).toBe(false)
     expect(shouldShowReleaseNotification('1.3.4', '1.3.4')).toBe(false)
-    expect(shouldShowReleaseNotification('1.5.0', '1.5.0')).toBe(false)
+    expect(shouldShowReleaseNotification('1.4.0', '1.4.0')).toBe(false)
   })
 
   it('shows notification when current version is newer than dismissed version', () => {
@@ -62,7 +62,7 @@ describe('Release Notification State', () => {
     expect(shouldShowReleaseNotification('1.3.2', '1.3.1')).toBe(true)
     expect(shouldShowReleaseNotification('1.3.3', '1.3.2')).toBe(true)
     expect(shouldShowReleaseNotification('1.3.4', '1.3.3')).toBe(true)
-    expect(shouldShowReleaseNotification('1.5.0', '1.3.4')).toBe(true)
+    expect(shouldShowReleaseNotification('1.4.0', '1.3.4')).toBe(true)
     expect(shouldShowReleaseNotification('2.0.0', '1.3.0')).toBe(true)
     expect(shouldShowReleaseNotification('2.0.0', '1.3.1')).toBe(true)
     expect(shouldShowReleaseNotification('2.0.0', '1.3.3')).toBe(true)
@@ -169,7 +169,7 @@ describe('Release Notification State', () => {
     expect(shouldShowReleaseNotification('1.3.4', updatedVersion)).toBe(false)
   })
 
-  it('evaluates release-state lifecycle for users upgrading from 1.3.4 to 1.5.0, returning true initially and false after recording dismissal', () => {
+  it('evaluates release-state lifecycle for users upgrading from 1.3.4 to 1.4.0, returning true initially and false after recording dismissal', () => {
     const mockStorageData: Record<string, string> = {
       [STORAGE_KEY_LAST_SEEN_RELEASE]: '1.3.4',
     }
@@ -182,14 +182,14 @@ describe('Release Notification State', () => {
 
     const priorVersion = getDismissedReleaseVersion(mockStorage)
     expect(priorVersion).toBe('1.3.4')
-    expect(shouldShowReleaseNotification('1.5.0', priorVersion)).toBe(true)
+    expect(shouldShowReleaseNotification('1.4.0', priorVersion)).toBe(true)
 
-    setDismissedReleaseVersion('1.5.0', mockStorage)
-    expect(mockStorageData[STORAGE_KEY_LAST_SEEN_RELEASE]).toBe('1.5.0')
+    setDismissedReleaseVersion('1.4.0', mockStorage)
+    expect(mockStorageData[STORAGE_KEY_LAST_SEEN_RELEASE]).toBe('1.4.0')
 
     const updatedVersion = getDismissedReleaseVersion(mockStorage)
-    expect(updatedVersion).toBe('1.5.0')
-    expect(shouldShowReleaseNotification('1.5.0', updatedVersion)).toBe(false)
+    expect(updatedVersion).toBe('1.4.0')
+    expect(shouldShowReleaseNotification('1.4.0', updatedVersion)).toBe(false)
   })
 
   it('handles empty or missing current version gracefully', () => {

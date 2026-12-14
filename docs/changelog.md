@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.0] - 2026-12-05 (Intended Release Date; Pending Production Gates)
+## [1.4.0] - 2026-12-05 (Intended Release Date; Pending Production Gates)
 
 ### Added
 - **Target-Grade Marks Planner**:
@@ -63,12 +63,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A verified off-site logical backup is strictly required prior to any hosted database mutation (note: logical backups cover public-data scope only, do not include Storage objects, carry no PITR guarantee, and have not undergone a restore test).
 
 ### Operational Limitations and Boundaries
-- **Test/Preview (`eiyrzzcmljhrucazgxpm`) preparation, Draft PR #41 remediation, and authenticated Preview smoke verification are complete for candidate `5bdc6dfa09088eb5f81d44898301e9d8b1b80dae`; Production (`uvprmojmscndtwgkvjbi`) remains untouched (`033`), and v1.5.0 is not yet released, merged, tagged, or Production-verified.**
+- **Test/Preview (`eiyrzzcmljhrucazgxpm`) preparation, Draft PR #41 remediation, and authenticated Preview smoke verification are complete for candidate `5bdc6dfa09088eb5f81d44898301e9d8b1b80dae`; Production (`uvprmojmscndtwgkvjbi`) remains untouched (`033`), and v1.4.0 is not yet released, merged, tagged, or Production-verified.**
   - Test/Preview holds Migrations `034–040` with Migration `040` applied once, postflight ledger containing `040` once, dry-run reporting zero pending migrations, and a checksum-verified protected logical backup taken before application (public-data scope, no Storage objects, no PITR guarantee, no restore test).
   - Final remediation commits on `codex/milestone-5-target-grade-planner` / Draft PR #41: `297c7aeb4fbd8cbf77060cc564afd6084e6867b9`, `09dbc23d918cffdd2ba99c5763b9a9d8b1b80dae`, and `5bdc6dfa09088eb5f81d44898301e9d8b1b80dae`.
   - Authenticated Preview smoke verification on the successful Vercel Preview deployment of `5bdc6dfa09088eb5f81d44898301e9d8b1b80dae` passed: manual AS result save/edit and fixed published Score Maximum (`125`), Zone 5 Variant `35`/`65` full-paper create and edit through `/logs`, staged planner calculation (`110 + 62.0 + 41.7 = 213.7`, `13.3` remaining, rolling predicted grade `A`), UI-only teardown restoring the 8-attempt baseline, `0` console errors, and `0` HTTP `4xx`/`5xx` responses.
 - June 2026 remains the only reviewed threshold dataset; automatic future-threshold updates and detection email alerts remain deferred (`v1.5.1`).
-- Production readiness, Production logical backup, dry-run and Migration `034–040` application, PR #41 merge, Production deployment/smoke, `v1.5.0` tag creation, GitHub Release publication, and post-release cleanup remain pending explicit separate authorizations.
+- Production readiness, Production logical backup, dry-run and Migration `034–040` application, PR #41 merge, Production deployment/smoke, `v1.4.0` tag creation, GitHub Release publication, and post-release cleanup remain pending explicit separate authorizations.
 
 ## [1.3.4] - 2026-11-11
 
