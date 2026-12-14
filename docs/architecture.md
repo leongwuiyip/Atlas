@@ -240,3 +240,28 @@ The current application uses Server Action revalidation and router refreshes aft
 - **Account Isolation**: Tracks active `userId` via `setSessionUserId`. A change in authenticated user immediately wipes all in-memory caches. Cache writes and reads verify that `ownerUserId` matches `currentSessionUserId`.
 - **Monotonic Request Sequencing**: Uses monotonically incrementing request counters and abort controllers. Stale responses from superseding tab switches are discarded.
 - **Mutation Invalidation**: All practice mutations (create, update, delete) trigger cache eviction for affected subjects and aggregate stats, ensuring immediate consistency across subsequent views.
+
+## Recruiter Demo: Shared Presentation & Browser-Local Adapters (v1.3.7)
+
+### 1. Shared Presentation Components
+To keep authenticated and recruiter-demo layouts aligned from a single UI implementation, the `/demo` routes reuse the authenticated application's principal presentation components:
+- **Navigation (`components/nav-link.tsx`)**: `NavLink` maps `/demo`, `/demo/subjects`, `/demo/stats`, and `/demo/logs` alongside `/dashboard`, `/subjects`, `/stats`, and `/logs`, treats `/demo` and `/dashboard` as exact root matches, and sets `aria-current="page"`.
+- **Dashboard (`components/dashboard/dashboard-view.tsx`, `mission-list.tsx`, `mission-card.tsx`, `subject-readiness-list.tsx`)**: `DemoDashboardView` renders `DashboardView` with `demoMode`, `subjectsHrefPrefix="/demo/subjects"`, `readinessDisclosure`, and browser-local mission complete/undo/replace callbacks.
+- **Subjects List (`components/subjects/subjects-view.tsx`, `subject-card.tsx`, `subject-manager.tsx`)**: `SubjectsPage` and `DemoSubjectsView` both render `SubjectsView`, with `hrefPrefix="/demo/subjects"`, `onAddDemo`, `onArchiveDemo`, and `onRestoreDemo` supplied in demo mode.
+- **Subject Detail (`components/subjects/subject-detail-view.tsx`, `target-grade-picker.tsx`, `exam-date-picker.tsx`, `stage-readiness-panel.tsx`, `route-setup-sheet.tsx`, `a2-transition-modal.tsx`, `chapter-groups.tsx`, `chapter-row.tsx`)**: `SubjectDetailPage` and `DemoSubjectDetailView` both render `SubjectDetailView`, routing target-grade, exam-date, route/paper, A2-unlock, and chapter notes/confidence changes through demo callbacks.
+- **Logs (`components/papers/logs-workspace.tsx`, `log-paper-modal.tsx`, `log-questions-modal.tsx`)**: `DemoLogsView` renders `LogsWorkspace` in `demoMode` for subject filter tabs, `Full papers` / `Question practice` tab switching, question-practice summary/history cards, and `LogQuestionsModal` / delete-session dialogs, plus `LogPaperModal` in `demoMode` for full-paper create/edit.
+- **Stats (`components/papers/stats-workspace.tsx`, `practice-workspace.tsx`, `chapter-accuracy-chart.tsx`, `study-indicators.tsx`)**: `DemoStatsView` renders `StatsWorkspace` in `demoMode` with browser-local `initialOverview`, `initialChapterAccuracy`, and `initialStudyIndicators`.
+
+### 2. Adapter Responsibilities & Isolation Boundaries
+- **Demo Adapters (`components/demo/demo-*-view.tsx`)**: Read and mutate `DemoProvider` (`lib/demo/provider.tsx`) browser-session state (`sessionStorage` key `atlas_demo_state_v1`, or in-memory `memory_fallback` when storage fails), build view models with `lib/demo/selectors.ts` and pure domain modules, and inject explicit callbacks.
+- **Fail-Closed `demoMode` Guards**: Shared components check `demoMode` before any mutation, fetch, cache write, or router/history side effect:
+  - Missing or failing demo handlers return inline or toast errors (e.g., `DashboardView.handleGenerate`, `ChapterRow` notes/confidence runners, `LogsWorkspace` `+ Log Paper` / delete handler, `SubjectsView` / `SubjectDetailView` restore handlers) and never fall through to Server Actions or Supabase clients.
+  - `LogsWorkspace` and `StatsWorkspace` return early in `demoMode` from `session-cache.ts` seeding/subscription, progressive `/api/stats` fetches, `popstate` listeners, `window.history.pushState('/logs'|'/stats')`, and `router.refresh()`, keeping `lib/session-cache.ts` isolated from demo activity.
+
+### 3. Remaining Separate Demo Presentation
+Not every piece of demo UI is a pure thin adapter:
+- **`DemoShell` (`components/demo/demo-shell.tsx`)**: Provides demo-only chrome around the shared views — the `Demo — sample data` banner, 3-step Quick Tour dialog, Project Overview dialog, and `Reset demo` control — rather than sharing `app/(app)/layout.tsx`.
+- **Logs Full-Paper List & Breakdown (`components/demo/demo-logs-view.tsx`)**: `DemoLogsView` passes a demo-specific full-paper history list as `children` into `LogsWorkspace` and renders a demo `Question Breakdown` dialog rather than sharing `PaperList` / `PaperStageProvider` server stage-tagging or `/past-papers/[paperId]`. This preserves browser-local question-level breakdown editing (including `2(a)` labels and read-only legacy paper rules) without touching server paper actions.
+
+### 4. Example Future UI Change
+If you adjust the card spacing, badge layout, or typography in `components/subjects/subject-card.tsx` or `components/subjects/stage-readiness-panel.tsx`, both `/subjects` (`/subjects/[subjectId]`) and `/demo/subjects` (`/demo/subjects/[subjectId]`) inherit the change from that single edit. If the change adds a new interactive control, wire it through an optional `demoMode` callback prop on the shared component (returning an inline error if `demoMode` is true and the callback is omitted) and pass the corresponding `DemoProvider` handler from the demo adapter.

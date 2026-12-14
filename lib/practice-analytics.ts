@@ -224,7 +224,7 @@ export function withPracticeEligibility(session: Omit<PracticeSessionRead, 'elig
   }
 }
 
-function paperEligible(paper: PaperEvidence, context: PracticeRouteContext | undefined) {
+export function paperEligible(paper: PaperEvidence, context: PracticeRouteContext | undefined) {
   if (!context || !paper.stage || context.enrollment?.subjectId !== paper.subject_id || !stageOpen(paper.stage, context)) return false
   const number = paper.paper_number
   if (number === null || !(number >= 1 && number <= 9 || number >= 11 && number <= 99 && number % 10 >= 1 && number % 10 <= 9)) return false

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { PracticeTrend } from '@/components/papers/practice-workspace'
 import { SubjectFilterTabs } from '@/components/papers/subject-filter-tabs'
 import { LazyChapterAccuracyChart } from '@/components/papers/paper-charts'
@@ -49,6 +49,10 @@ export interface StatsWorkspaceProps {
   initialChapterAccuracy?: ChapterAccuracy[] | null
   initialStudyIndicators?: IndicatorItem[] | null
   initialData?: StatsSubjectData
+  demoMode?: boolean
+  readinessDisclosure?: string
+  headerAction?: ReactNode
+  onSelectSubjectDemo?: (subjectId: string | null) => void
 }
 
 export function StatsWorkspace({
@@ -59,6 +63,10 @@ export function StatsWorkspace({
   initialChapterAccuracy,
   initialStudyIndicators,
   initialData,
+  demoMode = false,
+  readinessDisclosure,
+  headerAction,
+  onSelectSubjectDemo,
 }: StatsWorkspaceProps) {
   // Resolve initial data from either initialOverview or legacy composite initialData
   const resolvedInitialOverview: StatsOverviewData = useMemo(
@@ -173,11 +181,21 @@ export function StatsWorkspace({
         setIndicatorsLoading(false)
       }
     }
+  } else if (demoMode) {
+    if (resolvedInitialChapter !== chapterAccuracy) {
+      setChapterAccuracy(resolvedInitialChapter)
+      setChapterLoading(false)
+    }
+    if (resolvedInitialIndicators !== studyIndicators) {
+      setStudyIndicators(resolvedInitialIndicators)
+      setIndicatorsLoading(false)
+    }
   }
 
   // Synchronize user ID and seed initial cache
   const prevEffectUserIdRef = useRef<string | null>(null)
   useEffect(() => {
+    if (demoMode) return
     const isFirstMount = prevEffectUserIdRef.current === null
     const userChanged = !isFirstMount && userId !== prevEffectUserIdRef.current
 
@@ -200,10 +218,11 @@ export function StatsWorkspace({
     if (resolvedInitialIndicators) {
       setCachedStatsStudyIndicators(initialSubjectId, resolvedInitialIndicators, userId)
     }
-  }, [userId, initialSubjectId, resolvedInitialOverview, resolvedInitialChapter, resolvedInitialIndicators])
+  }, [demoMode, userId, initialSubjectId, resolvedInitialOverview, resolvedInitialChapter, resolvedInitialIndicators])
 
   // Progressive hydration: load missing chapter accuracy or study indicators on mount or subject change
   useEffect(() => {
+    if (demoMode) return
     // Only hydrate if the user is currently viewing initialSubjectId
     if (selectedSubjectId !== initialSubjectId) return
 
@@ -266,7 +285,7 @@ export function StatsWorkspace({
           setIndicatorsLoading(false)
         })
     }
-  }, [userId, initialSubjectId, resolvedInitialChapter, resolvedInitialIndicators, selectedSubjectId])
+  }, [demoMode, userId, initialSubjectId, resolvedInitialChapter, resolvedInitialIndicators, selectedSubjectId])
 
   // Track component unmount
   useEffect(() => {
@@ -278,6 +297,15 @@ export function StatsWorkspace({
   }, [])
 
   function selectSubject(targetSubjectId: string | null, pushToHistory = true, force = false) {
+    if (demoMode) {
+      setSelectedSubjectId(targetSubjectId)
+      setDisplayedSubjectId(targetSubjectId)
+      setOverviewError(null)
+      setChapterError(null)
+      setIndicatorsError(null)
+      onSelectSubjectDemo?.(targetSubjectId)
+      return
+    }
     if (userId && getSessionUserId() !== userId) {
       setSessionUserId(userId)
     }
@@ -441,6 +469,7 @@ export function StatsWorkspace({
 
   // Handle browser Back / Forward (popstate)
   useEffect(() => {
+    if (demoMode) return
     function handlePopState() {
       const params = new URLSearchParams(window.location.search)
       const sub = params.get('subject') || null
@@ -451,10 +480,11 @@ export function StatsWorkspace({
     return () => {
       window.removeEventListener('popstate', handlePopState)
     }
-  }, [])
+  }, [demoMode])
 
   // Subscribe to real mutation invalidations
   useEffect(() => {
+    if (demoMode) return
     return subscribeSessionCache((affectedSubjectId) => {
       const isRelevant =
         !affectedSubjectId ||
@@ -466,7 +496,7 @@ export function StatsWorkspace({
         selectSubjectRef.current(selectedSubjectId, false, true)
       }
     })
-  }, [selectedSubjectId])
+  }, [demoMode, selectedSubjectId])
 
   const selectedSubject = subjects.find((s) => s.id === selectedSubjectId)
   const isOverviewStaleOrLoading = overviewLoading || displayedSubjectId !== selectedSubjectId
@@ -487,15 +517,17 @@ export function StatsWorkspace({
           <h1 className="text-heading-1" style={{ margin: 0 }}>Stats & Analytics</h1>
           <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
             Subject performance, score trends, chapter evidence, and study indicators
+            {readinessDisclosure ? ` · ${readinessDisclosure}` : ''}
           </p>
         </div>
+        {headerAction}
       </div>
 
       {/* Subject Filter Tabs */}
       <SubjectFilterTabs
         subjects={subjects}
         activeId={selectedSubjectId}
-        basePath="/stats"
+        basePath={demoMode ? '/demo/stats' : '/stats'}
         ariaLabel="Filter stats by subject"
         onSelect={(subId) => selectSubject(subId, true)}
       />

@@ -2,10 +2,14 @@ import type { DailyMission } from '@/lib/actions/dashboard'
 import type {
   Chapter,
   NotesStatus,
+  PaperSelectionInput,
   PaperWithSubject,
+  StudyRoute,
   Subject,
   SubjectPaper,
   SubjectPaperSelection,
+  SubjectStage,
+  SubjectStageResult,
   TargetGrade,
   UserSubject,
 } from '@/types'
@@ -16,7 +20,18 @@ import type {
   PracticeSessionRead,
 } from '@/types/practice-sessions'
 
-export const DEMO_SCHEMA_VERSION = 2
+export const DEMO_SCHEMA_VERSION = 6
+
+export interface DemoSubjectEnrollmentState {
+  is_archived: boolean
+  study_route: StudyRoute
+  current_stage: SubjectStage
+  a2_unlocked_at: string | null
+  a2_unlock_method: 'normal_transition' | 'manual' | null
+  exam_date: string | null
+  priority?: number
+  paper_selections: PaperSelectionInput[]
+}
 
 export interface DemoProfile {
   username: string
@@ -45,6 +60,36 @@ export interface DemoChapterProgress {
   notes_status: NotesStatus
   confidence: number | null
   updated_at: string
+  last_reviewed_at?: string | null
+  revision_count?: number
+}
+
+export type DemoXpEventType =
+  | 'mission_complete'
+  | 'mission_undo'
+  | 'achievement_unlock'
+  | 'streak_bonus_7'
+  | 'streak_bonus_30'
+  | 'streak_bonus_100'
+  | 'notes_complete'
+  | 'notes_in_progress'
+  | 'confidence_update'
+  | 'paper_attempt'
+
+export interface DemoXpEvent {
+  id: string
+  event_type: DemoXpEventType
+  xp_amount: number
+  reference_id: string | null
+  completion_attempt?: number | null
+  bonus?: string | null
+  achievement_key?: string | null
+  created_at: string
+}
+
+export interface DemoUnlockedAchievement {
+  key: string
+  unlocked_at: string
 }
 
 export interface DemoState {
@@ -59,6 +104,10 @@ export interface DemoState {
   paperQuestions: DemoPaperQuestion[]
   practiceSessions: PracticeSessionRead[]
   targetGrades: Record<string, TargetGrade>
+  subjectEnrollments: Record<string, DemoSubjectEnrollmentState>
+  stageResults: SubjectStageResult[]
+  xpEvents: DemoXpEvent[]
+  unlockedAchievements: DemoUnlockedAchievement[]
   tourDismissed: boolean
   tourStep: number
 }

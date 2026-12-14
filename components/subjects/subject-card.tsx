@@ -44,7 +44,13 @@ function ExamCountdown({ days }: { days: number | null }) {
   )
 }
 
-export default function SubjectCard({ data }: { data: SubjectWithProgress }) {
+export default function SubjectCard({
+  data,
+  hrefPrefix = '/subjects',
+}: {
+  data: SubjectWithProgress
+  hrefPrefix?: string
+}) {
   const {
     subject,
     enrollment,
@@ -64,7 +70,7 @@ export default function SubjectCard({ data }: { data: SubjectWithProgress }) {
 
   return (
     <Link
-      href={`/subjects/${subject.id}`}
+      href={`${hrefPrefix}/${subject.id}`}
       style={{ textDecoration: 'none', display: 'block' }}
     >
       <div

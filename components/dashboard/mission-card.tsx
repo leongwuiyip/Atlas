@@ -14,6 +14,10 @@ interface MissionCardProps {
   onUndo?: (id: string, result: UndoMissionResult) => void
   onReplace?: (id: string, result: ReplaceMissionResult) => void
   onError?: (error: string) => void
+  demoMode?: boolean
+  onCompleteDemo?: (id: string) => Promise<{ result?: CompleteMissionResult; error?: string }> | { result?: CompleteMissionResult; error?: string }
+  onUndoDemo?: (id: string) => Promise<{ result?: UndoMissionResult; error?: string }> | { result?: UndoMissionResult; error?: string }
+  onReplaceDemo?: (id: string) => Promise<{ result?: ReplaceMissionResult; error?: string }> | { result?: ReplaceMissionResult; error?: string }
 }
 
 const MISSION_META: Record<DailyMission['type'], {
@@ -29,7 +33,17 @@ const MISSION_META: Record<DailyMission['type'], {
   confidence_check:  { icon: <Star size={16} />,          color: 'var(--warning)',         bg: 'rgba(196, 160, 93, 0.12)',          label: 'Confidence' },
 }
 
-export default function MissionCard({ mission, onComplete, onUndo, onReplace, onError }: MissionCardProps) {
+export default function MissionCard({
+  mission,
+  onComplete,
+  onUndo,
+  onReplace,
+  onError,
+  demoMode = false,
+  onCompleteDemo,
+  onUndoDemo,
+  onReplaceDemo,
+}: MissionCardProps) {
   const isServerDone = mission.status === 'completed'
   const [optimisticDone, setOptimisticDone] = useState<boolean | null>(null)
   const [prevStatus, setPrevStatus] = useState(mission.status)
@@ -70,6 +84,32 @@ export default function MissionCard({ mission, onComplete, onUndo, onReplace, on
     setOptimisticDone(true)
 
     startTransition(async () => {
+      if (demoMode) {
+        if (!onCompleteDemo) {
+          setOptimisticDone(false)
+          const msg = 'Demo mission handler is unavailable.'
+          setCardError(msg)
+          onError?.(msg)
+          return
+        }
+        try {
+          const { result, error } = await onCompleteDemo(mission.id)
+          if (error || !result) {
+            setOptimisticDone(false)
+            const msg = error ?? 'Unable to complete mission.'
+            setCardError(msg)
+            onError?.(`Completion failed: ${msg}`)
+            return
+          }
+          onComplete?.(mission.id, result)
+        } catch {
+          setOptimisticDone(false)
+          const msg = 'Unable to complete demo mission.'
+          setCardError(msg)
+          onError?.(msg)
+        }
+        return
+      }
       const { result, error } = await completeMission(mission.id)
       if (error) {
         setOptimisticDone(false)
@@ -88,6 +128,32 @@ export default function MissionCard({ mission, onComplete, onUndo, onReplace, on
     setOptimisticDone(false)
 
     startTransition(async () => {
+      if (demoMode) {
+        if (!onUndoDemo) {
+          setOptimisticDone(true)
+          const msg = 'Demo mission undo handler is unavailable.'
+          setCardError(msg)
+          onError?.(msg)
+          return
+        }
+        try {
+          const { result, error } = await onUndoDemo(mission.id)
+          if (error || !result) {
+            setOptimisticDone(true)
+            const msg = error ?? 'Unable to undo mission.'
+            setCardError(msg)
+            onError?.(`Undo failed: ${msg}`)
+            return
+          }
+          onUndo?.(mission.id, result)
+        } catch {
+          setOptimisticDone(true)
+          const msg = 'Unable to undo demo mission.'
+          setCardError(msg)
+          onError?.(msg)
+        }
+        return
+      }
       const { result, error } = await undoMission(mission.id)
       if (error) {
         setOptimisticDone(true)
@@ -105,6 +171,30 @@ export default function MissionCard({ mission, onComplete, onUndo, onReplace, on
     setCardError(null)
 
     startReplaceTransition(async () => {
+      if (demoMode) {
+        if (!onReplaceDemo) {
+          const msg = 'Demo mission replace handler is unavailable.'
+          setCardError(msg)
+          onError?.(msg)
+          return
+        }
+        try {
+          const { result, error } = await onReplaceDemo(mission.id)
+          if (error) {
+            setCardError(error)
+            onError?.(`Replace failed: ${error}`)
+            return
+          }
+          if (result) {
+            onReplace?.(mission.id, result)
+          }
+        } catch {
+          const msg = 'Unable to replace demo mission.'
+          setCardError(msg)
+          onError?.(msg)
+        }
+        return
+      }
       const { result, error } = await replaceMission(mission.id)
       if (error) {
         setCardError(error)

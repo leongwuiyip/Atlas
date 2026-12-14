@@ -11,6 +11,10 @@ const ICON_MAP: Record<string, LucideIcon> = {
   '/stats':     TrendingUp,
   '/logs':      FileText,
   '/past-papers': FileText,
+  '/demo':          LayoutDashboard,
+  '/demo/subjects': BookOpen,
+  '/demo/stats':    TrendingUp,
+  '/demo/logs':     FileText,
 }
 
 interface Props {
@@ -24,12 +28,14 @@ interface Props {
  */
 export default function NavLink({ href, children }: Props) {
   const pathname = usePathname()
-  const isActive = pathname === href || (href !== '/dashboard' && pathname.startsWith(href))
+  const isRoot = href === '/dashboard' || href === '/demo'
+  const isActive = pathname === href || (!isRoot && pathname.startsWith(href))
   const Icon = ICON_MAP[href]
 
   return (
     <Link
       href={href}
+      aria-current={isActive ? 'page' : undefined}
       style={{
         display: 'inline-flex',
         alignItems: 'center',

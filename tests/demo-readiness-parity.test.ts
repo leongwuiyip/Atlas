@@ -10,15 +10,13 @@ describe('Demo Readiness Calculation & Boundary Cases', () => {
     const bundles = buildDemoCatalogue('2026-12-09')
     const mathBundle = bundles.find((b) => b.subject.id === 'demo-subj-9709')!
 
-    // Maths AS accessible chapters: ch-1 (complete, 5), ch-2 (complete, 4), ch-3 (complete, 4), ch-4 (in_progress, 3)
-    // v_chapters = 4
-    // v_notes = 3 (only 'complete' counts; 'in_progress' counts as 0)
-    // v_conf = (5 + 4 + 4 + 3) / 5 = 16 / 5 = 3.2
+    // Maths AS accessible chapters: 13 (8 Pure 1 + 5 Statistics 1)
+    // Seeded progress: pure-1-1 (complete, 5), pure-1-2 (complete, 4), pure-1-3 (complete, 4), statistics-1-5 (in_progress, 3)
+    // v_chapters = 13, v_notes = 3, v_conf = (5 + 4 + 4 + 3) / 5 = 3.2
     // AS practice evidence: demo-paper-1 (61/75)
-    // Expected = round((0.35 * 3/4 + 0.25 * 3.2/4 + 0.40 * (61/75)) * 100, 2)
-    //          = round((0.2625 + 0.20 + 0.32533333...) * 100, 2) = 78.78
+    // Expected = round((0.35 * 3/13 + 0.25 * 3.2/13 + 0.40 * (61/75)) * 100, 2) = 46.76
     const asScore = computeDemoStageReadiness(mathBundle, seed, 'as')
-    expect(asScore).toBe(78.78)
+    expect(asScore).toBe(46.76)
   })
 
   it('counts missing confidence and in_progress notes as 0 over total accessible chapters', () => {
@@ -32,15 +30,15 @@ describe('Demo Readiness Calculation & Boundary Cases', () => {
       papers: [],
       practiceSessions: [],
       chapterProgress: {
-        'demo-ch-9702-1': { notes_status: 'complete' as const, confidence: null, updated_at: '2026-12-09T08:00:00.000Z' },
-        'demo-ch-9702-2': { notes_status: 'in_progress' as const, confidence: 5, updated_at: '2026-12-09T08:00:00.000Z' },
-        'demo-ch-9702-3': { notes_status: 'none' as const, confidence: null, updated_at: '2026-12-09T08:00:00.000Z' },
+        'demo-ch-9702-as-core-1': { notes_status: 'complete' as const, confidence: null, updated_at: '2026-12-09T08:00:00.000Z' },
+        'demo-ch-9702-as-core-7': { notes_status: 'in_progress' as const, confidence: 5, updated_at: '2026-12-09T08:00:00.000Z' },
+        'demo-ch-9702-as-core-10': { notes_status: 'none' as const, confidence: null, updated_at: '2026-12-09T08:00:00.000Z' },
       },
     }
 
-    // v_chapters = 3, v_notes = 1, v_conf = 5/5 = 1, practiceRatio = 0 (v_max = 0)
-    // Expected = round((0.35 * 1/3 + 0.25 * 1/3 + 0.40 * 0) * 100, 2) = 20.00
-    expect(computeDemoStageReadiness(physicsBundle, modified, 'as')).toBe(20)
+    // v_chapters = 11 (AS Core), v_notes = 1, v_conf = 5/5 = 1, practiceRatio = 0 (v_max = 0)
+    // Expected = round((0.35 * 1/11 + 0.25 * 1/11 + 0.40 * 0) * 100, 2) = 5.45
+    expect(computeDemoStageReadiness(physicsBundle, modified, 'as')).toBe(5.45)
   })
 
   it('enforces route and stage eligibility (locks A2 on staged AS, sets full_level readiness null)', () => {
@@ -146,7 +144,7 @@ describe('Demo Readiness Calculation & Boundary Cases', () => {
             paper_number: null,
             marks_obtained: 20,
             marks_available: 20,
-            chapter_ids: ['demo-ch-9709-1'], // AS chapter -> eligible
+            chapter_ids: ['demo-ch-9709-pure-1-1'], // AS chapter -> eligible
           },
           {
             ...seed.practiceSessions[0].items[0],
@@ -156,7 +154,7 @@ describe('Demo Readiness Calculation & Boundary Cases', () => {
             paper_number: null,
             marks_obtained: 0,
             marks_available: 100,
-            chapter_ids: ['demo-ch-9709-5'], // A2 chapter -> ineligible for AS
+            chapter_ids: ['demo-ch-9709-pure-3-8'], // A2 chapter -> ineligible for AS
           },
         ],
       },

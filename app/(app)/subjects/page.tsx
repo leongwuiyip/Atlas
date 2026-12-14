@@ -1,9 +1,6 @@
 import type { Metadata } from 'next'
 import { getAvailableMvpSubjects, getSubjectsWithProgress } from '@/lib/actions/subjects'
-import SubjectCard from '@/components/subjects/subject-card'
-import SubjectManager from '@/components/subjects/subject-manager'
-import RouteSelectionBanner from '@/components/subjects/route-selection-banner'
-import { BookOpen } from 'lucide-react'
+import SubjectsView from '@/components/subjects/subjects-view'
 
 export const metadata: Metadata = { title: 'Subjects' }
 
@@ -12,55 +9,11 @@ export default async function SubjectsPage() {
     getSubjectsWithProgress(),
     getAvailableMvpSubjects(),
   ])
-  const unconfirmed = subjects.filter((s) => s.enrollment.study_route === 'unconfirmed')
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-      {/* Route selection prompt banner if any subject is unconfirmed */}
-      {unconfirmed.length > 0 && (
-        <RouteSelectionBanner
-          unconfirmedSubjects={unconfirmed.map((s) => ({
-            enrollment: s.enrollment,
-            subject: s.subject,
-          }))}
-        />
-      )}
-
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-        <div>
-          <h1 className="text-heading-1" style={{ margin: 0 }}>
-            My Subjects
-          </h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: '4px 0 0' }}>
-            {subjects.length} subject{subjects.length !== 1 ? 's' : ''} enrolled
-          </p>
-        </div>
-        <SubjectManager activeSubjects={subjects} availableSubjects={availableSubjects} />
-      </div>
-
-      {subjects.length === 0 ? (
-        <div
-          style={{
-            textAlign: 'center',
-            padding: '64px 32px',
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-lg)',
-          }}
-        >
-          <BookOpen size={40} style={{ color: 'var(--text-muted)', marginBottom: 16 }} />
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0 }}>
-            No subjects enrolled. Complete onboarding or add a subject to get started.
-          </p>
-        </div>
-      ) : (
-        <div className="subjects-grid">
-          {subjects.map((s) => (
-            <SubjectCard key={s.subject.id} data={s} />
-          ))}
-        </div>
-      )}
-    </div>
+    <SubjectsView
+      subjects={subjects}
+      availableSubjects={availableSubjects}
+    />
   )
 }

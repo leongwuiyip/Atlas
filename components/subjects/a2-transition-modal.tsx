@@ -11,7 +11,7 @@ import {
   isElectiveSubject,
   matchSavedCombination,
 } from './paper-selection-panel'
-import type { Subject, UserSubject, ResultType, PaperSession, PaperSelectionInput } from '@/types'
+import type { A2TransitionInput, Subject, UserSubject, ResultType, PaperSession, PaperSelectionInput } from '@/types'
 
 interface Props {
   isOpen: boolean
@@ -23,6 +23,10 @@ interface Props {
     paper_number?: number | null
     stage: 'as' | 'a2'
   }>
+  demoMode?: boolean
+  onSubmitDemo?: (
+    input: Omit<A2TransitionInput, 'userSubjectId'>
+  ) => Promise<{ success?: boolean; error?: string }> | { success?: boolean; error?: string }
 }
 
 export default function A2TransitionModal({
@@ -31,6 +35,8 @@ export default function A2TransitionModal({
   enrollment,
   subject,
   paperSelections = [],
+  demoMode = false,
+  onSubmitDemo,
 }: Props) {
   const [mode, setMode] = useState<'select' | 'normal' | 'manual'>('select')
   const resultType: ResultType = 'actual'
@@ -108,24 +114,39 @@ export default function A2TransitionModal({
       return
     }
 
-    startTransition(async () => {
-      const res = await transitionToA2({
-        userSubjectId: enrollment.id,
-        unlockMethod: 'normal_transition',
-        resultType: 'actual',
-        scoreObtained: obtained,
-        scoreMaximum: maximum,
-        examSeries,
-        examYear,
-        carryForward,
-        paperSelections: resolvedPapers,
-      })
+    if (demoMode && !onSubmitDemo) {
+      setError('Demo A2 transition handler is unavailable.')
+      return
+    }
 
-      if (res.error) {
-        setError(res.error)
-      } else {
-        invalidateSessionCache(enrollment.subject_id)
-        onClose()
+    const payload: Omit<A2TransitionInput, 'userSubjectId'> = {
+      unlockMethod: 'normal_transition',
+      resultType: 'actual',
+      scoreObtained: obtained,
+      scoreMaximum: maximum,
+      examSeries,
+      examYear,
+      carryForward,
+      paperSelections: resolvedPapers,
+    }
+
+    startTransition(async () => {
+      try {
+        const res = demoMode
+          ? await onSubmitDemo!(payload)
+          : await transitionToA2({
+              userSubjectId: enrollment.id,
+              ...payload,
+            })
+
+        if (res.error) {
+          setError(res.error)
+        } else {
+          if (!demoMode) invalidateSessionCache(enrollment.subject_id)
+          onClose()
+        }
+      } catch {
+        setError('Unable to unlock A2 in demo mode right now.')
       }
     })
   }
@@ -163,24 +184,39 @@ export default function A2TransitionModal({
       return
     }
 
-    startTransition(async () => {
-      const res = await transitionToA2({
-        userSubjectId: enrollment.id,
-        unlockMethod: 'manual',
-        resultType: withResult ? resultType : undefined,
-        scoreObtained: withResult ? obtained : undefined,
-        scoreMaximum: withResult ? maximum : undefined,
-        examSeries: withResult ? examSeries : undefined,
-        examYear: withResult ? examYear : undefined,
-        carryForward: withResult && resultType === 'actual' ? carryForward : false,
-        paperSelections: resolvedPapers,
-      })
+    if (demoMode && !onSubmitDemo) {
+      setError('Demo A2 transition handler is unavailable.')
+      return
+    }
 
-      if (res.error) {
-        setError(res.error)
-      } else {
-        invalidateSessionCache(enrollment.subject_id)
-        onClose()
+    const payload: Omit<A2TransitionInput, 'userSubjectId'> = {
+      unlockMethod: 'manual',
+      resultType: withResult ? resultType : undefined,
+      scoreObtained: withResult ? obtained : undefined,
+      scoreMaximum: withResult ? maximum : undefined,
+      examSeries: withResult ? examSeries : undefined,
+      examYear: withResult ? examYear : undefined,
+      carryForward: withResult && resultType === 'actual' ? carryForward : false,
+      paperSelections: resolvedPapers,
+    }
+
+    startTransition(async () => {
+      try {
+        const res = demoMode
+          ? await onSubmitDemo!(payload)
+          : await transitionToA2({
+              userSubjectId: enrollment.id,
+              ...payload,
+            })
+
+        if (res.error) {
+          setError(res.error)
+        } else {
+          if (!demoMode) invalidateSessionCache(enrollment.subject_id)
+          onClose()
+        }
+      } catch {
+        setError('Unable to unlock A2 in demo mode right now.')
       }
     })
   }

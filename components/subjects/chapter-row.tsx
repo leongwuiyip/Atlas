@@ -17,6 +17,15 @@ interface Props {
   avgScore: number | null
   subjectColor: string
   isAccessible?: boolean
+  demoMode?: boolean
+  onUpdateNotesDemo?: (
+    chapterId: string,
+    status: NotesStatus
+  ) => Promise<{ error?: string } | void> | { error?: string } | void
+  onUpdateConfidenceDemo?: (
+    chapterId: string,
+    level: number | null
+  ) => Promise<{ error?: string } | void> | { error?: string } | void
 }
 
 function StatusButton({
@@ -244,6 +253,9 @@ export default function ChapterRow({
   avgScore,
   subjectColor,
   isAccessible = true,
+  demoMode = false,
+  onUpdateNotesDemo,
+  onUpdateConfidenceDemo,
 }: Props) {
   // Confirmed server state tracking
   const confirmedStatusRef = useRef<NotesStatus>(userChapter?.notes_status ?? 'none')
@@ -300,7 +312,11 @@ export default function ChapterRow({
       let errorMsg = 'Failed to update notes status'
 
       try {
-        const result = await updateChapterStatus(chapter.id, currentAttempt)
+        const result = demoMode
+          ? onUpdateNotesDemo
+            ? await onUpdateNotesDemo(chapter.id, currentAttempt)
+            : { error: 'Demo chapter status handler is unavailable.' }
+          : await updateChapterStatus(chapter.id, currentAttempt)
         if (result?.error) {
           hasError = true
           errorMsg = result.error
@@ -361,7 +377,11 @@ export default function ChapterRow({
       let errorMsg = 'Failed to update confidence rating'
 
       try {
-        const result = await updateChapterConfidence(chapter.id, currentAttempt)
+        const result = demoMode
+          ? onUpdateConfidenceDemo
+            ? await onUpdateConfidenceDemo(chapter.id, currentAttempt)
+            : { error: 'Demo chapter confidence handler is unavailable.' }
+          : await updateChapterConfidence(chapter.id, currentAttempt)
         if (result?.error) {
           hasError = true
           errorMsg = result.error
