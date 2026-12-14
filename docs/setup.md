@@ -51,6 +51,8 @@
    ```
    Navigate to `http://localhost:3000`.
 
+   To explore the credential-free recruiter demo locally without signing in or writing to Supabase, open `http://localhost:3000/demo`. Demo state is stored exclusively in browser `sessionStorage` (`atlas_demo_state_v1`, with an in-memory fallback) and uses the generated 5-subject syllabus catalogue in `lib/demo/catalogue.generated.ts`. The generator (`scripts/generate-demo-catalogue.mjs`) reads only `supabase/migrations/20260704000011_seed_subjects.sql` and `supabase/migrations/20260826000024_mvp_syllabus_content.sql` using its encoded transformations: `node scripts/generate-demo-catalogue.mjs` regenerates from those sources, and `node scripts/generate-demo-catalogue.mjs --check` detects drift between the generated file and that generator (it does not automatically cover later migrations). If a future migration changes syllabus content, papers, routes, or mappings, review and update the generator and independent expectations/tests before regenerating and validating.
+
 ## Troubleshooting
 - **Database Push Errors**: If `supabase db push` fails, verify your `project-ref` and ensure your database is empty before the first push. You can reset with `supabase db reset --linked`.
 - **Authentication Issues**: Ensure your `.env.local` Supabase URLs and Anon keys match exactly what's in your Supabase Dashboard.

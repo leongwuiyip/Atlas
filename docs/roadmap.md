@@ -27,8 +27,9 @@
 | Security Hardening / Migration 029 Least-Privilege Grants | Applied and hosted-verified on 2026-09-30; 23/23 rollback-only pgTAP assertions passed; PR #25 merged at `d89e9a2`; Production deployment `dpl_6sSfNEtgKQyfVpPGaShxk2YXWMen` verified Ready in `sin1` |
 | Milestone 3: Official Grade-Threshold Foundation | Complete baseline; Migration 027 and June 2026 publications present in Singapore; publication discovery merged (PR #16, PR #18, PR #20); PR #30 activated daily discovery schedule (`0 7 * * *` UTC) on Vercel deployment `dpl_5x3V5hGMkf8vbRwYgtyMjqsiVhg4`; first authorized production run verified with sanitized structured log and outcome `no_change`; mutating endpoint remains dormant |
 | Milestone 4: Paper & Question-Practice Logging and Analytics | Migrations 031–033 applied to Production database (`uvprmojmscndtwgkvjbi`) on 2026-10-21 (33 migrations in ledger, no 030, 0 pending); PR #32 merged at `d277d40` and Vercel Production deployment `dpl_xkMhwRSLJXVoxcWdoWcLT4CYfp2h` Ready in `sin1` (Gate 4); signed-in read-only production smoke checks completed on 2026-10-21 (Gate 5; narrow widths observed at 449–455px; untested mobile/mutation/pagination limits preserved); release closeout in progress |
+| Recruiter Demo & Shared UI Extension (v1.3.5–v1.3.7) | Standalone extension alongside core milestones; merged and deployed to Production across PR #42 (`851395b`, 2026-12-09), PR #43 (`3ed8e1c`, 2026-12-10), and PR #44 (`6768059`, 2026-12-14, GitHub deployment `8531859578`, Vercel `AP5MCrvpb3T4Wcq732yJc6Tmsq7d`); bounded unauthenticated Production demo smoke test completed (does not satisfy Milestone 4 signed-in Production verification gates); Git tags and GitHub Releases for v1.3.5–v1.3.7 not yet created |
 | Milestone 5: Target-Grade Marks Planner | Planned; product rules documented, depends on Milestone 3 official thresholds and Milestone 4 practice logging |
-| Release-candidate checks | 201 database tests and 134 unit tests pass; type check, lint, production build, and whitespace checks pass |
+| Release-candidate checks (historical v1.2.0 baseline) | 201 database tests and 134 unit tests passed; later v1.3.7 local candidate verification (2026-12-14, commit `28c05bf`) passed 689 unit tests (6 intentional live-network skips), type check, lint, production build, and whitespace checks |
 | Google Docs integration | Not started |
 
 ## Phase 0: Foundation (Complete)
@@ -230,6 +231,18 @@ The Milestone 4 feature implementation and database Migrations 031, 032, and 033
 - [ ] Complete extended mobile testing (320px/375px), multi-page pagination testing, mutating session workflow testing, and cross-user isolation verification in Production.
 - [ ] Gate 6: Complete release closeout, tag v1.3.0 targeting the final verified Production merge SHA, and publish GitHub Release.
 - [ ] Deferred to v1.3.1: Minor cosmetic refinements on Stats and Logs pages.
+
+### Recruiter Demo & Shared UI Extension — Delivered in v1.3.5–v1.3.7
+
+Delivered as a standalone product extension alongside the core milestones (not Milestone 4 completion and not a renumbered Milestone 6), enabling visitors and recruiters to explore Atlas without credentials while preserving strict browser-local isolation and sharing the authenticated application's principal presentation components. Requires zero database migrations and introduces no new public mutation API.
+
+- **v1.3.5** (PR #42, merge `851395b`, 2026-12-09): Credential-free **Explore demo** entry on `/login`, fictional student (`Maya Lin`), isolated browser `sessionStorage` state (`atlas_demo_state_v1`), persistent sample-data banner, 3-step Quick Tour, Project Overview dialog, and one-click **Reset demo**.
+- **v1.3.6** (PR #43, merge `3ed8e1c`, 2026-12-10): Sample target-grade selection (distinct from the planned Milestone 5 Target-Grade Marks Planner), multi-question practice logging and editing, full-paper question-breakdown inspection/editing with paper/chapter eligibility validation, and shared `LogPaperModal` reuse.
+- **v1.3.7** (PR #44, reviewed head `28c05bf`, merge `6768059`, 2026-12-14; GitHub Production deployment `8531859578`, Vercel `AP5MCrvpb3T4Wcq732yJc6Tmsq7d`): Generated complete 5-subject MVP catalogue (144 chapters, 24 papers, 22 valid routes), shared authenticated presentation across Dashboard, Subjects, Subject Detail, Logs, Paper Detail, and Stats via explicit fail-closed demo adapters, study-route/stage/paper-combination setup, subject add/archive/restore, editable exam dates, full-paper editing/stage-tagging/detail views, and browser-local mission scoring, XP-event accounting, streaks, and achievements.
+
+See [`docs/changelog.md`](changelog.md) for version-by-version release notes, [`docs/architecture.md`](architecture.md) for shared-UI and isolation architecture, and [`docs/deployment.md`](deployment.md) for deployment references and verification provenance.
+
+> **Milestone & Verification Boundary:** Unauthenticated Production demo testing and local synthetic-auth fixture comparisons do not satisfy Milestone 4's outstanding signed-in Production verification gates (live signed-in mutations, multi-page pagination, and cross-user RLS isolation). Onboarding (`/onboarding`), Google Docs integration/achievements, live Google OAuth, and Milestone 5 remain excluded from the guest demo.
 
 ### Milestone 5: Target-Grade Marks Planner (Planned)
 
