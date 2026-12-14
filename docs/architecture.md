@@ -102,12 +102,10 @@ Atlas uses a focused client state island on Past Papers (`components/papers/pape
 
 ## Release Versioning & Update Notification Architecture
 - **Authoritative Semantic Versioning (`lib/version.ts`)**:
-  - `CURRENT_RELEASE` maintains product version, title, release date, and change highlights.
-  - Synchronized with `package.json` at version `1.1.0` (deployed and production-verified at feature merge `7071fa0` and release-closeout/tagged commit `5a8d69e6ee96cdcfb3c4e71e5c499222421164f8`; tag recorded, GitHub Release object absent).
-  - v1.2.0 is in development and locally prepared on branch `codex/v1.2.0-ui-foundation` (unreleased / not deployed until approved, merged, deployed, and smoke-tested).
+  - `CURRENT_RELEASE` maintains product version, title, release date, and change highlights, synchronized with `package.json` and verified by `tests/version-sync.test.ts` (currently `1.3.7`, `2026-12-14`).
 - **Latest-Only "What's New" Dialog (`components/whats-new-modal.tsx`)**:
-  - Refactored onto the shared `Dialog` component primitive.
-  - Tracks the last seen release version using `localStorage` key `atlas_last_seen_release_version`.
+  - Built on the shared `Dialog` component primitive.
+  - Tracks the last seen release version using `localStorage` key `atlas_last_seen_release_version` in authenticated views, and also supports controlled opening from `DemoShell`'s **What's new** button in `/demo`.
   - Automatically displays when an upgraded release version is detected, coordinated with the Subject controls guide to prevent simultaneous auto-opening.
 
 ## Mission Engine
@@ -241,27 +239,56 @@ The current application uses Server Action revalidation and router refreshes aft
 - **Monotonic Request Sequencing**: Uses monotonically incrementing request counters and abort controllers. Stale responses from superseding tab switches are discarded.
 - **Mutation Invalidation**: All practice mutations (create, update, delete) trigger cache eviction for affected subjects and aggregate stats, ensuring immediate consistency across subsequent views.
 
-## Recruiter Demo: Shared Presentation & Browser-Local Adapters (v1.3.7)
+## Recruiter Demo: Shared Presentation & Browser-Local Adapters (v1.3.5–v1.3.7)
 
-### 1. Shared Presentation Components
+### 1. Demo Route Tree
+The public `/demo` route tree mirrors the signed-in student workspaces without requiring authentication:
+- `/demo` (`app/demo/page.tsx`) — Dashboard
+- `/demo/subjects` (`app/demo/subjects/page.tsx`) — Subjects list & subject management
+- `/demo/subjects/[subjectId]` (`app/demo/subjects/[subjectId]/page.tsx`) — Subject detail, study routes, paper combinations, A2 unlock, exam date, target grade, and chapters
+- `/demo/logs` (`app/demo/logs/page.tsx`) — Full-paper and question-practice logs, stage tagging, and edit/breakdown dialogs
+- `/demo/past-papers` (`app/demo/past-papers/page.tsx`) — Redirects (`307`) to `/demo/logs`, matching `/past-papers` → `/logs`
+- `/demo/past-papers/[paperId]` (`app/demo/past-papers/[paperId]/page.tsx`) — Full-paper detail view
+- `/demo/stats` (`app/demo/stats/page.tsx`) — Accuracy trends, current-route chapter accuracy, and study indicators with `?subject=` URL history synchronization
+
+### 2. Shared Presentation Components
 To keep authenticated and recruiter-demo layouts aligned from a single UI implementation, the `/demo` routes reuse the authenticated application's principal presentation components:
 - **Navigation (`components/nav-link.tsx`)**: `NavLink` maps `/demo`, `/demo/subjects`, `/demo/stats`, and `/demo/logs` alongside `/dashboard`, `/subjects`, `/stats`, and `/logs`, treats `/demo` and `/dashboard` as exact root matches, and sets `aria-current="page"`.
 - **Dashboard (`components/dashboard/dashboard-view.tsx`, `mission-list.tsx`, `mission-card.tsx`, `subject-readiness-list.tsx`)**: `DemoDashboardView` renders `DashboardView` with `demoMode`, `subjectsHrefPrefix="/demo/subjects"`, `readinessDisclosure`, and browser-local mission complete/undo/replace callbacks.
 - **Subjects List (`components/subjects/subjects-view.tsx`, `subject-card.tsx`, `subject-manager.tsx`)**: `SubjectsPage` and `DemoSubjectsView` both render `SubjectsView`, with `hrefPrefix="/demo/subjects"`, `onAddDemo`, `onArchiveDemo`, and `onRestoreDemo` supplied in demo mode.
-- **Subject Detail (`components/subjects/subject-detail-view.tsx`, `target-grade-picker.tsx`, `exam-date-picker.tsx`, `stage-readiness-panel.tsx`, `route-setup-sheet.tsx`, `a2-transition-modal.tsx`, `chapter-groups.tsx`, `chapter-row.tsx`)**: `SubjectDetailPage` and `DemoSubjectDetailView` both render `SubjectDetailView`, routing target-grade, exam-date, route/paper, A2-unlock, and chapter notes/confidence changes through demo callbacks.
-- **Logs (`components/papers/logs-workspace.tsx`, `log-paper-modal.tsx`, `log-questions-modal.tsx`)**: `DemoLogsView` renders `LogsWorkspace` in `demoMode` for subject filter tabs, `Full papers` / `Question practice` tab switching, question-practice summary/history cards, and `LogQuestionsModal` / delete-session dialogs, plus `LogPaperModal` in `demoMode` for full-paper create/edit.
+- **Subject Detail (`components/subjects/subject-detail-view.tsx`, `target-grade-picker.tsx`, `exam-date-picker.tsx`, `stage-readiness-panel.tsx`, `route-setup-sheet.tsx`, `paper-selection-panel.tsx`, `a2-transition-modal.tsx`, `chapter-groups.tsx`, `chapter-row.tsx`)**: `SubjectDetailPage` and `DemoSubjectDetailView` both render `SubjectDetailView`, routing target-grade, exam-date, route/paper, A2-unlock, and chapter notes/confidence changes through demo callbacks.
+- **Logs & Paper Detail (`components/papers/logs-workspace.tsx`, `log-paper-modal.tsx`, `log-questions-modal.tsx`, `paper-card.tsx`, `paper-stage-tagger.tsx`, `paper-detail-view.tsx`)**: `DemoLogsView` renders `LogsWorkspace`, `LogPaperModal`, `LogQuestionsModal`, `PaperCard`, and `PaperStageTagger` in `demoMode`; `DemoPaperDetailView` renders the shared `PaperDetailView` for `/demo/past-papers/[paperId]`.
 - **Stats (`components/papers/stats-workspace.tsx`, `practice-workspace.tsx`, `chapter-accuracy-chart.tsx`, `study-indicators.tsx`)**: `DemoStatsView` renders `StatsWorkspace` in `demoMode` with browser-local `initialOverview`, `initialChapterAccuracy`, and `initialStudyIndicators`.
+- **Release Notice (`components/whats-new-modal.tsx`)**: `DemoShell` exposes **What's new** using controlled `WhatsNewModal` state.
 
-### 2. Adapter Responsibilities & Isolation Boundaries
-- **Demo Adapters (`components/demo/demo-*-view.tsx`)**: Read and mutate `DemoProvider` (`lib/demo/provider.tsx`) browser-session state (`sessionStorage` key `atlas_demo_state_v1`, or in-memory `memory_fallback` when storage fails), build view models with `lib/demo/selectors.ts` and pure domain modules, and inject explicit callbacks.
-- **Fail-Closed `demoMode` Guards**: Shared components check `demoMode` before any mutation, fetch, cache write, or router/history side effect:
-  - Missing or failing demo handlers return inline or toast errors (e.g., `DashboardView.handleGenerate`, `ChapterRow` notes/confidence runners, `LogsWorkspace` `+ Log Paper` / delete handler, `SubjectsView` / `SubjectDetailView` restore handlers) and never fall through to Server Actions or Supabase clients.
-  - `LogsWorkspace` and `StatsWorkspace` return early in `demoMode` from `session-cache.ts` seeding/subscription, progressive `/api/stats` fetches, `popstate` listeners, `window.history.pushState('/logs'|'/stats')`, and `router.refresh()`, keeping `lib/session-cache.ts` isolated from demo activity.
+### 3. Generated Complete MVP Syllabus Catalogue
+- `lib/demo/catalogue.generated.ts` is generated by `scripts/generate-demo-catalogue.mjs` strictly from two explicitly supported source migrations—`supabase/migrations/20260704000011_seed_subjects.sql` and `supabase/migrations/20260826000024_mvp_syllabus_content.sql`—using the generator's encoded transformations.
+- Coverage: all 5 supported MVP subjects (`9709` Mathematics: 38 chapters, `9231` Further Mathematics: 24, `9702` Physics: 25, `9701` Chemistry: 37, `9618` Computer Science: 20 — **144 chapters total**), all **24 papers**, all **22 valid route combinations**, `chapter_papers` mappings, and practical-paper rules.
+- Maintenance & commands: `node scripts/generate-demo-catalogue.mjs` regenerates the module from those two supported sources, and `node scripts/generate-demo-catalogue.mjs --check` checks for drift between `lib/demo/catalogue.generated.ts` and that generator—not automatic coverage of later migrations. When a future migration changes syllabus content, papers, routes, or mappings, maintainers must review and update `scripts/generate-demo-catalogue.mjs` and independent expectations/tests before regenerating and validating.
 
-### 3. Remaining Separate Demo Presentation
-Not every piece of demo UI is a pure thin adapter:
-- **`DemoShell` (`components/demo/demo-shell.tsx`)**: Provides demo-only chrome around the shared views — the `Demo — sample data` banner, 3-step Quick Tour dialog, Project Overview dialog, and `Reset demo` control — rather than sharing `app/(app)/layout.tsx`.
-- **Logs Full-Paper List & Breakdown (`components/demo/demo-logs-view.tsx`)**: `DemoLogsView` passes a demo-specific full-paper history list as `children` into `LogsWorkspace` and renders a demo `Question Breakdown` dialog rather than sharing `PaperList` / `PaperStageProvider` server stage-tagging or `/past-papers/[paperId]`. This preserves browser-local question-level breakdown editing (including `2(a)` labels and read-only legacy paper rules) without touching server paper actions.
+### 4. Browser-Local Mission Engine, XP Accounting, Streaks & Achievements
+- `lib/demo/missions.ts`, `lib/demo/achievements.ts`, and `lib/demo/reducer.ts` mirror the implemented signed-in rules in browser-local TypeScript:
+  - **Mission generation & scoring**: 5 candidate types (`complete_notes`, `revisit_weak_topic`, `review_chapter`, `confidence_check`, `attempt_paper`) scored using subject `priority`, `last_reviewed_at`, and `revision_count`, respecting active-subject bounds, route/stage chapter accessibility, and per-subject diversity caps. Archiving a subject skips its pending missions (`subject_archived`) so they do not reappear upon restore.
+  - **XP-event ledger & streaks**: Tracks `xpEvents` and `unlockedAchievements`, awarding `+25` all-missions bonus, `+150/+500/+2000` streak milestones, `+75` full-paper logging, `+50/+10` notes updates, and `+5` confidence updates (standalone question practice awards `0` XP, matching the signed-in rule). Streak updates and recalculations mirror `update_streak` / `recalculate_streak` using the browser-synced IANA timezone.
+  - **Achievements & undo**: Includes all 20 achievement definitions from `20260704000012_seed_achievements.sql` (excluding Google Docs triggers `docs_connected` and `linked_notes`, which remain unimplemented). Attempt-scoped 10-minute undo reverses mission XP, daily bonuses, and attempt-linked achievements and recalculates the streak while preserving `last_reviewed_at`.
+- **SQL-Backed vs. Directly Executed Verification**: Demo readiness, mission scoring, XP, streaks, and achievements are modeled from the authoritative SQL migrations and verified via unit/integration tests and local browser harnesses, but direct PostgreSQL equivalence was not executed for demo reducers.
 
-### 4. Example Future UI Change
-If you adjust the card spacing, badge layout, or typography in `components/subjects/subject-card.tsx` or `components/subjects/stage-readiness-panel.tsx`, both `/subjects` (`/subjects/[subjectId]`) and `/demo/subjects` (`/demo/subjects/[subjectId]`) inherit the change from that single edit. If the change adds a new interactive control, wire it through an optional `demoMode` callback prop on the shared component (returning an inline error if `demoMode` is true and the callback is omitted) and pass the corresponding `DemoProvider` handler from the demo adapter.
+### 5. State Schema, Validation, Limits & Isolation Boundaries
+- **Storage & Schema (`lib/demo/storage.ts`, `lib/demo/types.ts`, `lib/demo/provider.tsx`)**:
+  - Persists under `sessionStorage` key `atlas_demo_state_v1` at `DEMO_SCHEMA_VERSION = 6`.
+  - Enforces strict Zod and relationship validation on load and before every persisted commit: `MAX_SAVED_STATE_BYTES = 512_000`, `MAX_JSON_DEPTH = 32`, `MAX_VISITED_NODES = 25_000`, prototype-pollution key rejection (`__proto__`, `constructor`, `prototype`), valid subject/route/stage/paper combinations, and ledger invariants.
+  - Legacy `v1`–`v5` sessions perform a clean one-time reset to schema `v6` rather than fabricating historical XP/achievement ledgers.
+  - When browser `sessionStorage` is unavailable or throws, `DemoProvider` falls back cleanly to in-memory `memory_fallback` state while keeping rejected validation distinct from storage errors.
+- **Auth, Mutation & Cache Isolation**:
+  - Global authentication guards (`proxy.ts`, `lib/auth/route-guard.ts`, `app/(app)/layout.tsx`) and protected Server Actions remain untouched.
+  - Demo adapters (`components/demo/demo-*-view.tsx`) never import Supabase clients or invoke protected student-data mutations.
+  - Shared components enforce fail-closed `demoMode` guards: missing or failing demo handlers return inline/toast errors and never fall through to Server Actions or Supabase clients.
+  - `LogsWorkspace` and `StatsWorkspace` return early in `demoMode` from `lib/session-cache.ts` reads/writes, `/api/stats` fetches, and authenticated `router.refresh()` calls, keeping authenticated caches strictly isolated from demo activity.
+
+### 6. Remaining Separate Demo Presentation
+- **`DemoShell` (`components/demo/demo-shell.tsx`)**: Provides demo-only chrome around the shared views — the `Demo — sample data` banner, 3-step Quick Tour dialog, Project Overview dialog, **What's new** trigger, **Reset demo** control, and **Sign in** link — rather than sharing `app/(app)/layout.tsx`.
+- **Demo Full-Paper List & Breakdown (`components/demo/demo-logs-view.tsx`)**: Renders the demo full-paper list (reusing `PaperCard` and `PaperStageTagger` with links to `/demo/past-papers/[paperId]`) and a demo `Question Breakdown` dialog as `children` inside `LogsWorkspace`, preserving browser-local question-level breakdown editing without invoking server paper actions.
+- **Explicit Exclusions**: Onboarding (`/onboarding`) is excluded by product decision; Google Docs integration/achievements, live Google OAuth, and Milestone 5 (Target-Grade Marks Planner) remain excluded.
+
+### 7. Example Future UI Change
+If you adjust card spacing, badge layout, or typography in `components/subjects/subject-card.tsx`, `components/subjects/stage-readiness-panel.tsx`, or `components/papers/paper-detail-view.tsx`, both authenticated and `/demo` routes inherit the change from that single edit. If the change adds a new interactive control, wire it through an optional `demoMode` callback prop on the shared component (returning an inline error if `demoMode` is true and the callback is omitted) and pass the corresponding `DemoProvider` handler from the demo adapter.

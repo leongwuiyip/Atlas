@@ -16,24 +16,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Saved-State Compatibility & Relationship Validation**: `parseDemoState` (`DEMO_SCHEMA_VERSION = 6`) validates XP event ledgers, achievement unlocks, chapter review timestamps/revision counts, subject priorities, and canonical chapter IDs, and performs a clean one-time reset for legacy `v1`–`v5` sessions rather than fabricating historical award ledgers.
 - **Shared Presentation Components & Demo Adapters**: Re-engineered `/demo`, `/demo/subjects`, `/demo/subjects/[subjectId]`, `/demo/logs`, `/demo/past-papers/[paperId]`, and `/demo/stats` to render the authenticated application's shared UI components (`NavLink`, `DashboardView`, `SubjectsView`, `SubjectCard`, `SubjectDetailView`, `StageReadinessPanel`, `ChapterGroups`, `ChapterRow`, `LogsWorkspace`, `PaperCard`, `PaperDetailView`, `StatsWorkspace`) backed by explicit fail-closed browser-local demo adapters.
 
+### Release status & verification
+- Merged to `main` via PR #44 (reviewed feature head `28c05bfc34cefb0431b8397cec65cb39e64d250d`, merge commit `6768059b3c5d01eb4c0c60e670a1faa4aa10784a`, 2026-12-14) and automatically deployed to Vercel Production (GitHub deployment `8531859578`, Vercel deployment `AP5MCrvpb3T4Wcq732yJc6Tmsq7d`, canonical demo `https://atlas-alpha-vert.vercel.app/demo`). Requires no database migrations or Production configuration changes. No Git tag or GitHub Release has been created for v1.3.7.
+- Pre-merge local verification on `28c05bf` (2026-12-14): 689 unit tests passed (6 intentional offline live-network skips), TypeScript, ESLint, Next.js production build, whitespace checks, and local headless Chrome demo and synthetic-auth comparisons passed.
+- Post-deployment bounded unauthenticated Production demo smoke testing on `https://atlas-alpha-vert.vercel.app` (2026-12-14; see [`docs/deployment.md`](deployment.md) for full evidence provenance and execution record) exercised entry, v1.3.7 display, catalogue/Physics A2 availability, responsive layouts, paper creation/detail, Stats, practice XP invariance, mission completion/undo, and reset with zero console errors or protected student-data requests.
+
 ### Limitations and boundaries
-- Release candidate for v1.3.7 (`codex/v1.3.7-recruiter-demo`); requires no database migrations or Production configuration changes.
-- Onboarding (`/onboarding`) is excluded from the guest demo by explicit product decision; Google Docs achievements (`docs_connected`, `linked_notes`) and Target-Grade Marks Planner (Milestone 5) remain excluded; demo readiness and mission scoring run in browser-local TypeScript without direct PostgreSQL execution; authenticated parity is verified using synthetic local Supabase fixtures rather than live Google OAuth.
+- Onboarding (`/onboarding`) is excluded from the guest demo by explicit product decision; Google Docs achievements (`docs_connected`, `linked_notes`), live Google OAuth, hosted student-data operations, and Target-Grade Marks Planner (Milestone 5) remain excluded.
+- Demo readiness and mission scoring run in browser-local TypeScript modeled on SQL rules without direct PostgreSQL execution; authenticated UI parity used synthetic local Supabase fixtures rather than live Google OAuth; unauthenticated Production demo testing does not establish live signed-in Production mutation, pagination, or cross-user isolation coverage.
 
 ## [1.3.6] - 2026-12-10
 
 ### Added
 - **Demo Target-Grade Selection**: Visitors can change sample target grades (`A*`–`E`) per subject on `/demo/subjects/[subjectId]` using `TargetGradePicker` in isolated demo mode, persisted in `sessionStorage` and restored on **Reset demo**.
 - **Multi-Question Practice Logging & Editing**: `/demo/logs` now reuses `LogQuestionsModal` in explicit demo mode to add/remove multiple questions, validate chapters and source details, and reopen/edit existing demo question-practice sessions (with cancellation leaving state untouched).
-- **Full-Paper Question Breakdown**: Added an accessible **Question Breakdown** dialog on `/demo/logs` full-paper cards to inspect and edit chapter-level mark breakdowns validated against the paper's score, updating `/demo/stats` chapter accuracy immediately.
+- **Full-Paper Question Breakdown & Shared Full-Paper Form**: Reused `LogPaperModal` in explicit demo mode and added an accessible **Question Breakdown** dialog on `/demo/logs` full-paper cards to inspect and edit chapter-level mark breakdowns (preserving question labels such as `2(a)`) validated against the paper's score, updating `/demo/stats` chapter accuracy immediately.
 - **v1.3.5 Session Compatibility**: `parseDemoState` (`DEMO_SCHEMA_VERSION = 2`) upgrades valid v1 (`v1.3.5`) saved browser sessions seamlessly without losing progress.
 
+### Release status & verification
+- Merged to `main` via PR #43 (merge commit `3ed8e1c99de91928b08136be4b6469cb6062af00`, 2026-12-10) and automatically deployed to Vercel Production (GitHub deployment `8442178040`). Requires no database migrations or Production configuration changes. No Git tag or GitHub Release has been created for v1.3.6.
+
 ### Limitations and boundaries
-- Release candidate for v1.3.6 (`codex/v1.3.6-recruiter-demo`); requires no database migrations or Production configuration changes.
 - Editable target grades in demo mode do not simulate the planned **Target-Grade Marks Planner** (Milestone 5), which remains excluded with zero invented Cambridge thresholds.
-- Subject enrollment, study-route and paper-combination changes, exam-date editing, full-paper header editing, paper stage re-tagging, and standalone `/past-papers/[paperId]` routes remain unavailable in demo mode.
+- At v1.3.6, subject enrollment, study-route and paper-combination changes, exam-date editing, full-paper header editing, paper stage re-tagging, and standalone `/demo/past-papers/[paperId]` routes remained unavailable in demo mode (subsequently added in v1.3.7).
 - Demo readiness remains a browser-local estimate modeled on the 35/25/40 weighting without direct PostgreSQL `compute_readiness_score` execution.
-- Requires no database migrations and no Production configuration changes.
 
 ## [1.3.5] - 2026-12-09
 
@@ -49,12 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Demo components never import or invoke Supabase clients or production student-data mutations, and no demo records are transferred into real accounts.
 
 ### Limitations and boundaries
-- Merged to `main` via PR #42 (`851395b`); requires no database migrations or Production configuration changes.
+- Merged to `main` via PR #42 (merge commit `851395b53dfa68b6f3324218b4afb1ce055b9767`, 2026-12-09) and automatically deployed to Vercel Production (GitHub deployment `8404085708`); requires no database migrations or Production configuration changes. No Git tag or GitHub Release has been created for v1.3.5.
 - Milestone 5 (Target-Grade Marks Planner) is planned on this baseline and intentionally excluded; no Cambridge grade thresholds are simulated.
-- Subject enrollment, route/exam-date/target-grade editing, and Google Docs integration are disabled in demo mode.
-- Demo readiness is a browser-local estimate (not verified against a live PostgreSQL `compute_readiness_score` instance in this local release candidate).
+- At v1.3.5, subject enrollment, route/exam-date/target-grade editing, and Google Docs integration were disabled in demo mode (target-grade selection was added in v1.3.6; subject enrollment, route/paper setup, and exam-date editing were added in v1.3.7; Google Docs integration remains unstarted).
+- Demo readiness is a browser-local estimate without direct PostgreSQL `compute_readiness_score` execution.
 - Live Google OAuth authenticated-to-demo browser transitions require a hosted Supabase Auth session; local browser verification used a synthetic local auth stub and automated tests verify cache/state namespace isolation.
-- Requires no database migrations and no environment or Production configuration changes.
 
 ## [1.3.4] - 2026-11-11
 
