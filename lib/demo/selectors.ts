@@ -317,6 +317,7 @@ export function buildDemoDashboardData(state: DemoState): DashboardData {
     profile: state.profile,
     streak: state.streak,
     today_missions: state.missions.filter((m) => {
+      if (m.mission_date !== localToday) return false
       if (m.status === 'skipped') return false
       if (m.status === 'completed') return true
       if (m.target_entity_type === 'subject' && m.target_entity_id) {

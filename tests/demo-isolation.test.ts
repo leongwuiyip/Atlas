@@ -19,6 +19,7 @@ import {
   demoLogFullPaper,
   demoLogQuestionPractice,
   demoReplaceMission,
+  demoTagPaperStage,
   demoTransitionToA2,
   demoUndoMission,
   demoUpdateChapterNotes,
@@ -73,7 +74,11 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
     const reset = resetDemoStorage()
     expect(reset.status).toBe('persisted')
-    expect(reset.state.missions.every((m) => m.status === 'pending')).toBe(true)
+    expect(
+      reset.state.missions
+        .filter((m) => m.mission_date === reset.state.seedDate)
+        .every((m) => m.status === 'pending')
+    ).toBe(true)
     expect(reset.state.profile.total_xp).toBe(initial.state.profile.total_xp)
   })
 
@@ -152,23 +157,23 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     const seed = createDemoSeedState('2026-12-09')
     const initialPapersCount = seed.papers.length
 
-    // Complete
-    const completed = demoCompleteMission(seed, 'demo-mission-1', new Date().toISOString())
+    // Complete (advances Maya Lin's 6-day streak to 7 -> +45 mission + 150 streak_bonus_7 + 150 streak_7)
+    const completed = demoCompleteMission(seed, 'demo-mission-1', '2026-12-09T10:00:00.000Z')
     expect(completed.error).toBeUndefined()
-    expect(completed.nextState.profile.total_xp).toBe(seed.profile.total_xp + 45)
+    expect(completed.nextState.profile.total_xp).toBe(seed.profile.total_xp + 45 + 150 + 150)
     expect(completed.nextState.papers).toHaveLength(initialPapersCount)
 
     // Undo
-    const undone = demoUndoMission(completed.nextState, 'demo-mission-1')
+    const undone = demoUndoMission(completed.nextState, 'demo-mission-1', '2026-12-09T10:05:00.000Z')
     expect(undone.error).toBeUndefined()
     expect(undone.nextState.profile.total_xp).toBe(seed.profile.total_xp)
     expect(undone.nextState.missions[0].status).toBe('pending')
 
     // Replace
-    const replaced = demoReplaceMission(undone.nextState, 'demo-mission-1')
+    const replaced = demoReplaceMission(undone.nextState, 'demo-mission-1', '2026-12-09T10:06:00.000Z')
     expect(replaced.error).toBeUndefined()
     expect(replaced.nextState.missions[0].id).not.toBe('demo-mission-1')
-    expect(replaced.nextState.missions).toHaveLength(seed.missions.length)
+    expect(replaced.nextState.missions.filter((m) => m.status !== 'skipped')).toHaveLength(seed.missions.length)
     expect(replaced.nextState.papers).toHaveLength(initialPapersCount)
   })
 
@@ -194,7 +199,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       questions: [
         {
           questionNumber: 'All',
-          chapterId: 'demo-ch-9709-1',
+          chapterId: 'demo-ch-9709-pure-1-1',
           marksObtained: 70,
           marksAvailable: 75,
         },
@@ -221,7 +226,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
           questionLabel: 'Q2',
           marksObtained: 18,
           marksAvailable: 20,
-          chapterIds: ['demo-ch-9702-3'],
+          chapterIds: ['demo-ch-9702-as-core-10'],
           provenanceMode: 'inherit',
         },
       ],
@@ -229,7 +234,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     expect(practiceRes.error).toBeUndefined()
 
     const physicsAccuracy = buildDemoStatsChapterAccuracy(practiceRes.nextState, 'demo-subj-9702')
-    const circuitsRow = physicsAccuracy.find((c) => c.chapter_id === 'demo-ch-9702-3')
+    const circuitsRow = physicsAccuracy.find((c) => c.chapter_id === 'demo-ch-9702-as-core-10')
     expect(circuitsRow).toBeDefined()
     expect(circuitsRow!.attempt_count).toBeGreaterThan(1)
 
@@ -238,7 +243,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     expect(indicators[0].predicted.predictedPercentage).not.toBeNull()
 
     // Chapter notes update preserves papers/sessions
-    const afterNotes = demoUpdateChapterNotes(practiceRes.nextState, 'demo-ch-9702-3', 'complete')
+    const afterNotes = demoUpdateChapterNotes(practiceRes.nextState, 'demo-ch-9702-as-core-10', 'complete')
     expect(afterNotes.papers).toHaveLength(paperRes.nextState.papers.length)
     expect(afterNotes.practiceSessions).toHaveLength(practiceRes.nextState.practiceSessions.length)
   })
@@ -351,7 +356,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     const rRes = await replaceMission('demo-mission-1')
     expect(rRes.error).toBe('Not authenticated')
 
-    const chRes = await updateChapterStatus('demo-ch-9709-1', 'complete')
+    const chRes = await updateChapterStatus('demo-ch-9709-pure-1-1', 'complete')
     expect(chRes.error).toBe('Not authenticated')
 
     const tgRes = await updateTargetGrade('00000000-0000-4000-8000-000000000001', 'A*')
@@ -411,7 +416,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
           questionLabel: 'Q1',
           marksObtained: 8,
           marksAvailable: 10,
-          chapterIds: ['demo-ch-9709-1'],
+          chapterIds: ['demo-ch-9709-pure-1-1'],
           provenanceMode: 'inherit',
         },
         {
@@ -419,7 +424,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
           questionLabel: 'Q2',
           marksObtained: 6,
           marksAvailable: 10,
-          chapterIds: ['demo-ch-9709-2'],
+          chapterIds: ['demo-ch-9709-pure-1-2'],
           provenanceMode: 'inherit',
         },
       ],
@@ -444,7 +449,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
           questionLabel: 'Q1',
           marksObtained: 10,
           marksAvailable: 10,
-          chapterIds: ['demo-ch-9709-1'],
+          chapterIds: ['demo-ch-9709-pure-1-1'],
           provenanceMode: 'inherit',
         },
       ],
@@ -458,27 +463,27 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     // Full-paper breakdown validation: impossible remainder, exact complete total, valid partial, and analytics
     // demo-paper-1 has score_raw = 61, score_max = 75
     const badMaxBreakdown = demoUpdatePaperQuestions(edited.nextState, 'demo-paper-1', [
-      { chapterId: 'demo-ch-9709-1', marksObtained: 60, marksAvailable: 80 },
+      { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 60, marksAvailable: 80 },
     ])
     expect(badMaxBreakdown.error).toMatch(/exceed paper max/i)
     expect(badMaxBreakdown.nextState).toBe(edited.nextState)
 
     // Impossible remainder: 30 obtained / 65 available leaves 31 obtained in 10 remaining available!
     const impossibleRemainder = demoUpdatePaperQuestions(edited.nextState, 'demo-paper-1', [
-      { chapterId: 'demo-ch-9709-1', marksObtained: 30, marksAvailable: 65 },
+      { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 30, marksAvailable: 65 },
     ])
     expect(impossibleRemainder.error).toMatch(/impossible remainder/i)
     expect(impossibleRemainder.nextState).toBe(edited.nextState)
 
     // Complete breakdown (75 available) with mismatched obtained (60 !== 61)
     const mismatchedComplete = demoUpdatePaperQuestions(edited.nextState, 'demo-paper-1', [
-      { chapterId: 'demo-ch-9709-1', marksObtained: 60, marksAvailable: 75 },
+      { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 60, marksAvailable: 75 },
     ])
     expect(mismatchedComplete.error).toMatch(/must equal paper score/i)
 
     // Valid partial breakdown (20/25 -> 41 remaining in 50 available)
     const validPartial = demoUpdatePaperQuestions(edited.nextState, 'demo-paper-1', [
-      { chapterId: 'demo-ch-9709-1', marksObtained: 20, marksAvailable: 25 },
+      { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 20, marksAvailable: 25 },
     ])
     expect(validPartial.error).toBeUndefined()
     const unrelatedPaperQsBefore = edited.nextState.paperQuestions.filter((q) => q.paper_id !== 'demo-paper-1')
@@ -487,12 +492,12 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
     // Valid complete breakdown (30/35 + 31/40 = 61/75)
     const goodBreakdown = demoUpdatePaperQuestions(validPartial.nextState, 'demo-paper-1', [
-      { chapterId: 'demo-ch-9709-1', marksObtained: 30, marksAvailable: 35 },
-      { chapterId: 'demo-ch-9709-2', marksObtained: 31, marksAvailable: 40 },
+      { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 30, marksAvailable: 35 },
+      { chapterId: 'demo-ch-9709-pure-1-2', marksObtained: 31, marksAvailable: 40 },
     ])
     expect(goodBreakdown.error).toBeUndefined()
     const mathAcc = buildDemoStatsChapterAccuracy(goodBreakdown.nextState, 'demo-subj-9709')
-    expect(mathAcc.some((c) => c.chapter_id === 'demo-ch-9709-1')).toBe(true)
+    expect(mathAcc.some((c) => c.chapter_id === 'demo-ch-9709-pure-1-1')).toBe(true)
 
     // Delete session preserves unrelated records
     const afterDelete = demoDeletePracticeSession(goodBreakdown.nextState, created.sessionId!)
@@ -509,7 +514,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       questionLabel: `Q${idx + 1}`,
       marksObtained: idx === 0 ? 800 : 1,
       marksAvailable: idx === 0 ? 1000 : 2,
-      chapterIds: ['demo-ch-9709-1'],
+      chapterIds: ['demo-ch-9709-pure-1-1'],
       provenanceMode: 'none' as const,
     }))
 
@@ -543,7 +548,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
         marksObtained: 1,
         marksAvailable: 2,
         notes: 'x'.repeat(900),
-        chapterIds: ['demo-ch-9709-1'],
+        chapterIds: ['demo-ch-9709-pure-1-1'],
         provenanceMode: 'none' as const,
       }))
       const next = demoLogQuestionPractice(current, {
@@ -564,7 +569,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     expect(rejectedError).toMatch(/storage limit/i)
   })
 
-  it('upgrades v1.3.5 (schemaVersion: 1) saved session state cleanly without losing progress', () => {
+  it('performs clean one-time reset for legacy pre-v6 saved session state instead of fabricating award history', () => {
     const seed = createDemoSeedState('2026-12-09')
     const { targetGrades: _omitted, ...rest } = seed
     void _omitted
@@ -576,9 +581,8 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     window.sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(v1Payload))
 
     const loaded = loadDemoState()
-    expect(loaded.status).toBe('persisted')
-    expect(loaded.state.schemaVersion).toBe(4)
-    expect(loaded.state.profile.total_xp).toBe(1250)
+    expect(loaded.status).toBe('recovered_from_corrupt')
+    expect(loaded.state.schemaVersion).toBe(6)
     expect(loaded.state.targetGrades['demo-subj-9709']).toBe('A*')
   })
 
@@ -596,9 +600,9 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     const initialMathAccuracy = JSON.stringify(buildDemoStatsChapterAccuracy(seed, 'demo-subj-9709'))
     const initialPhysicsAccuracy = JSON.stringify(buildDemoStatsChapterAccuracy(seed, 'demo-subj-9702'))
 
-    // 1. Different-paper chapter (Statistics 1 on Pure 1) is rejected and preserves analytics
+    // 1. Different-paper chapter (Pure 3 on Pure 1) is rejected and preserves analytics
     const diffPaperRes = demoUpdatePaperQuestions(seed, mathP1Paper.id, [
-      { chapterId: 'demo-ch-9709-3', marksObtained: 10, marksAvailable: 15 },
+      { chapterId: 'demo-ch-9709-pure-3-8', marksObtained: 10, marksAvailable: 15 },
     ])
     expect(diffPaperRes.error).toMatch(/eligible chapter mapped to this paper/i)
     expect(diffPaperRes.nextState).toBe(seed)
@@ -608,19 +612,19 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
     // 2. Wrong-stage chapter (A2 Pure 3 on AS Pure 1) is rejected
     const wrongStageChapRes = demoUpdatePaperQuestions(seed, mathP1Paper.id, [
-      { chapterId: 'demo-ch-9709-5', marksObtained: 10, marksAvailable: 15 },
+      { chapterId: 'demo-ch-9709-pure-3-8', marksObtained: 10, marksAvailable: 15 },
     ])
     expect(wrongStageChapRes.error).toMatch(/eligible chapter mapped to this paper/i)
     expect(wrongStageChapRes.nextState).toBe(seed)
 
     // 3. Valid mapped chapters on Math P1 succeed and update analytics
     const validRes = demoUpdatePaperQuestions(seed, mathP1Paper.id, [
-      { chapterId: 'demo-ch-9709-1', marksObtained: 14, marksAvailable: 15 },
-      { chapterId: 'demo-ch-9709-2', marksObtained: 20, marksAvailable: 25 },
+      { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 14, marksAvailable: 15 },
+      { chapterId: 'demo-ch-9709-pure-1-2', marksObtained: 20, marksAvailable: 25 },
     ])
     expect(validRes.error).toBeUndefined()
     const updatedAccuracy = buildDemoStatsChapterAccuracy(validRes.nextState, 'demo-subj-9709')
-    expect(updatedAccuracy.some((r) => r.chapter_id === 'demo-ch-9709-1')).toBe(true)
+    expect(updatedAccuracy.some((r) => r.chapter_id === 'demo-ch-9709-pure-1-1')).toBe(true)
 
     // 4. Locked-stage paper (Physics P4 A2 when Physics is staged at AS) is not editable
     const lockedPhysicsPaper = {
@@ -637,7 +641,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
     const stateWithLockedPaper = { ...seed, papers: [lockedPhysicsPaper, ...seed.papers] }
     const lockedSubmit = demoUpdatePaperQuestions(stateWithLockedPaper, lockedPhysicsPaper.id, [
-      { chapterId: 'demo-ch-9702-4', marksObtained: 10, marksAvailable: 20 },
+      { chapterId: 'demo-ch-9702-a2-core-12', marksObtained: 10, marksAvailable: 20 },
     ])
     expect(lockedSubmit.error).toMatch(/no chapters are eligible/i)
     expect(lockedSubmit.nextState).toBe(stateWithLockedPaper)
@@ -664,17 +668,17 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     }
     expect(
       demoUpdatePaperQuestions(stateWithLegacy, legacyPaper.id, [
-        { chapterId: 'demo-ch-9709-1', marksObtained: 10, marksAvailable: 15 },
+        { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 10, marksAvailable: 15 },
       ]).error
     ).toMatch(/legacy paper/i)
     expect(
       demoUpdatePaperQuestions(stateWithLegacy, unresolvedPaper.id, [
-        { chapterId: 'demo-ch-9709-1', marksObtained: 10, marksAvailable: 15 },
+        { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 10, marksAvailable: 15 },
       ]).error
     ).toMatch(/cannot be resolved/i)
     expect(
       demoUpdatePaperQuestions(stateWithLegacy, noStagePaper.id, [
-        { chapterId: 'demo-ch-9709-1', marksObtained: 10, marksAvailable: 15 },
+        { chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 10, marksAvailable: 15 },
       ]).error
     ).toMatch(/no stage assigned/i)
 
@@ -695,7 +699,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       questions: [
         {
           questionNumber: 'All',
-          chapterId: 'demo-ch-9709-5',
+          chapterId: 'demo-ch-9709-pure-3-8',
           marksObtained: 55,
           marksAvailable: 75,
         },
@@ -797,7 +801,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     expect(validStats1.nextState.papers[0].paper_number).toBe(5)
 
     const beforeMech = buildDemoStatsChapterAccuracy(validStats1.nextState, 'demo-subj-9709').find(
-      (r) => r.chapter_id === 'demo-ch-9709-7'
+      (r) => r.chapter_id === 'demo-ch-9709-mechanics-1'
     )
     const validMech = demoLogFullPaper(validStats1.nextState, {
       subjectId: 'demo-subj-9709',
@@ -815,7 +819,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       questions: [
         {
           questionNumber: 'All',
-          chapterId: 'demo-ch-9709-7',
+          chapterId: 'demo-ch-9709-mechanics-1',
           marksObtained: 45,
           marksAvailable: 50,
         },
@@ -823,7 +827,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     })
     expect(validMech.error).toBeUndefined()
     const mechAccuracy = buildDemoStatsChapterAccuracy(validMech.nextState, 'demo-subj-9709').find(
-      (r) => r.chapter_id === 'demo-ch-9709-7'
+      (r) => r.chapter_id === 'demo-ch-9709-mechanics-1'
     )
     expect(mechAccuracy?.total_obtained).toBe((beforeMech?.total_obtained ?? 0) + 45)
     expect(mechAccuracy?.total_available).toBe((beforeMech?.total_available ?? 0) + 50)
@@ -917,7 +921,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       scoreMax: 10,
       timeTakenMins: 15,
       notes: null,
-      questions: [{ questionNumber: ' ', chapterId: 'demo-ch-9709-1', marksObtained: 10, marksAvailable: 10 }],
+      questions: [{ questionNumber: ' ', chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 10, marksAvailable: 10 }],
     })
     expect(emptyQ.error).toMatch(/question number is required/i)
     expect(emptyQ.nextState).toBe(seed)
@@ -937,7 +941,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       scoreMax: 75,
       timeTakenMins: 75,
       notes: null,
-      questions: [{ questionNumber: '1', chapterId: 'demo-ch-9709-1', marksObtained: 5, marksAvailable: 10 }],
+      questions: [{ questionNumber: '1', chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 5, marksAvailable: 10 }],
     })
     expect(impossible.error).toMatch(/cannot exceed remaining available marks/i)
     expect(impossible.nextState).toBe(seed)
@@ -962,8 +966,8 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       timeTakenMins: 30,
       notes: 'Question labels test',
       questions: [
-        { questionNumber: '2(a)', chapterId: 'demo-ch-9709-1', marksObtained: 8, marksAvailable: 10 },
-        { questionNumber: '2(b)', chapterId: 'demo-ch-9709-2', marksObtained: 7, marksAvailable: 10 },
+        { questionNumber: '2(a)', chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 8, marksAvailable: 10 },
+        { questionNumber: '2(b)', chapterId: 'demo-ch-9709-pure-1-2', marksObtained: 7, marksAvailable: 10 },
       ],
     })
     expect(logged.error).toBeUndefined()
@@ -978,26 +982,28 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
     // 3. Updating breakdown preserves/updates question numbers without discarding them
     const updated = demoUpdatePaperQuestions(reloaded!, logged.paperId!, [
-      { questionNumber: '2(a)', chapterId: 'demo-ch-9709-1', marksObtained: 9, marksAvailable: 10 },
-      { questionNumber: '2(b)', chapterId: 'demo-ch-9709-2', marksObtained: 6, marksAvailable: 10 },
+      { questionNumber: '2(a)', chapterId: 'demo-ch-9709-pure-1-1', marksObtained: 9, marksAvailable: 10 },
+      { questionNumber: '2(b)', chapterId: 'demo-ch-9709-pure-1-2', marksObtained: 6, marksAvailable: 10 },
     ])
     expect(updated.error).toBeUndefined()
     const updatedQs = updated.nextState.paperQuestions.filter((q) => q.paper_id === logged.paperId)
     expect(updatedQs.map((q) => q.question_number)).toEqual(['2(a)', '2(b)'])
 
-    // 4. Old v1.3.5 (schemaVersion 1) and v1.3.6 states lacking question_number parse safely with null (never inferred)
-    const legacyV1 = JSON.parse(JSON.stringify(seed))
-    legacyV1.schemaVersion = 1
-    delete legacyV1.targetGrades
-    legacyV1.paperQuestions = legacyV1.paperQuestions.map((q: Record<string, unknown>) => {
+    // 4. Schema-6 records lacking question_number preserve null (never inferred), while pre-v6 payloads reset cleanly
+    const noLabelV6 = JSON.parse(JSON.stringify(seed))
+    noLabelV6.paperQuestions = noLabelV6.paperQuestions.map((q: Record<string, unknown>) => {
       const rest = { ...q }
       delete rest.question_number
       return rest
     })
-    const parsedLegacy = parseDemoState(JSON.stringify(legacyV1))
-    expect(parsedLegacy).not.toBeNull()
-    expect(parsedLegacy!.paperQuestions.length).toBe(seed.paperQuestions.length)
-    expect(parsedLegacy!.paperQuestions.every((q) => q.question_number == null)).toBe(true)
+    const parsedNoLabel = parseDemoState(JSON.stringify(noLabelV6))
+    expect(parsedNoLabel).not.toBeNull()
+    expect(parsedNoLabel!.paperQuestions.length).toBe(seed.paperQuestions.length)
+    expect(parsedNoLabel!.paperQuestions.every((q) => q.question_number == null)).toBe(true)
+
+    const legacyV1 = JSON.parse(JSON.stringify(seed))
+    legacyV1.schemaVersion = 1
+    expect(parseDemoState(JSON.stringify(legacyV1))).toBeNull()
   })
 
   it('supports study-route/stage switching, paper combinations, and preserves off-route practice as historical until switched back', () => {
@@ -1136,7 +1142,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       scoreMax: 10,
       timeTakenMins: 20,
       notes: 'Initial',
-      questions: [{ questionNumber: '2(a)', chapterId: 'demo-ch-9702-1', marksObtained: 10, marksAvailable: 10 }],
+      questions: [{ questionNumber: '2(a)', chapterId: 'demo-ch-9702-as-core-1', marksObtained: 10, marksAvailable: 10 }],
     })
     expect(logged.error).toBeUndefined()
 
@@ -1155,8 +1161,8 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       timeTakenMins: 25,
       notes: 'Edited',
       questions: [
-        { questionNumber: '2(a)', chapterId: 'demo-ch-9702-1', marksObtained: 8, marksAvailable: 10 },
-        { questionNumber: '2(b)', chapterId: 'demo-ch-9702-2', marksObtained: 6, marksAvailable: 10 },
+        { questionNumber: '2(a)', chapterId: 'demo-ch-9702-as-core-1', marksObtained: 8, marksAvailable: 10 },
+        { questionNumber: '2(b)', chapterId: 'demo-ch-9702-as-core-7', marksObtained: 6, marksAvailable: 10 },
       ],
     })
     expect(edited.error).toBeUndefined()
@@ -1169,7 +1175,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
   })
 
   it('skips pending subject/chapter/paper missions on archive without reappearing on restore while preserving completed missions, XP, and replacement behavior', () => {
-    const seed = createDemoSeedState('2026-12-10')
+    const seed = createDemoSeedState()
     // Add one completed Math mission, one subject-targeted pending Math mission, and keep existing pending chapter/paper missions
     const customState = {
       ...seed,
@@ -1181,7 +1187,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
           mission_date: seed.seedDate,
           type: 'review_chapter' as const,
           target_entity_type: 'chapter' as const,
-          target_entity_id: 'demo-ch-9709-1',
+          target_entity_id: 'demo-ch-9709-pure-1-1',
           subject_paper_id: 'demo-sp-9709-p1',
           title: 'Completed Math review',
           description: null,
@@ -1353,13 +1359,10 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     expect(reset.state.stageResults).toEqual([])
     expect(buildDemoSubjectDetail(reset.state, 'demo-subj-9702')!.enrollment.current_stage).toBe('as')
 
-    // Prior-version (v1/v2/v3) state without stageResults migrates cleanly
+    // Pre-v6 state without stageResults triggers clean one-time reset
     const legacyV3 = { ...seed, schemaVersion: 3 } as Record<string, unknown>
     delete legacyV3.stageResults
-    const migrated = parseDemoState(JSON.stringify(legacyV3))
-    expect(migrated).not.toBeNull()
-    expect(migrated!.schemaVersion).toBe(4)
-    expect(migrated!.stageResults).toEqual([])
+    expect(parseDemoState(JSON.stringify(legacyV3))).toBeNull()
   })
 
   it('rejects untrusted saved-state relationship violations while preserving valid historical/off-route records and round-trips', () => {
@@ -1547,13 +1550,13 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
     // 1. Before change: Math (9709) staged A2 includes Pure 1 (demo-paper-1) + Pure 3 (demo-paper-2) + standalone practice (demo-ps-2)
     const beforeStats = buildDemoStatsChapterAccuracy(seed, 'demo-subj-9709')
-    const beforeCh5 = beforeStats.find((r) => r.chapter_id === 'demo-ch-9709-5')!
-    const beforeCh6 = beforeStats.find((r) => r.chapter_id === 'demo-ch-9709-6')!
+    const beforeCh5 = beforeStats.find((r) => r.chapter_id === 'demo-ch-9709-pure-3-8')!
+    const beforeCh6 = beforeStats.find((r) => r.chapter_id === 'demo-ch-9709-pure-3-9')!
     expect(beforeCh5).toMatchObject({ total_obtained: 42, total_available: 55 })
     expect(beforeCh6).toMatchObject({ total_obtained: 24, total_available: 35 })
 
     const beforeDetail = buildDemoSubjectDetail(seed, 'demo-subj-9709')!
-    const detailCh5Before = beforeDetail.groups.flatMap((g) => g.chapters).find((c) => c.chapter.id === 'demo-ch-9709-5')!
+    const detailCh5Before = beforeDetail.groups.flatMap((g) => g.chapters).find((c) => c.chapter.id === 'demo-ch-9709-pure-3-8')!
     expect(Math.round(detailCh5Before.avgScore!)).toBe(76)
 
     // 2. Switch Math to as_only (Pure 1 + Pure 2): Pure 3 full paper & standalone practice become ineligible
@@ -1568,22 +1571,22 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
 
     // Excluded from current-route chapter analytics (both Stats and Subject Detail), while Pure 1 remains exact
     const offStats = buildDemoStatsChapterAccuracy(offRoute, 'demo-subj-9709')
-    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-5')).toBeUndefined()
-    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-6')).toBeUndefined()
-    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-7')).toBeUndefined()
-    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-1')).toMatchObject({
+    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-pure-3-8')).toBeUndefined()
+    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-pure-3-9')).toBeUndefined()
+    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-mechanics-1')).toBeUndefined()
+    expect(offStats.find((r) => r.chapter_id === 'demo-ch-9709-pure-1-1')).toMatchObject({
       total_obtained: 22,
       total_available: 25,
     })
 
     const offDetail = buildDemoSubjectDetail(offRoute, 'demo-subj-9709')!
-    const detailCh5Off = offDetail.groups.flatMap((g) => g.chapters).find((c) => c.chapter.id === 'demo-ch-9709-5')!
+    const detailCh5Off = offDetail.groups.flatMap((g) => g.chapters).find((c) => c.chapter.id === 'demo-ch-9709-pure-3-8')!
     expect(detailCh5Off.avgScore).toBeNull()
 
     // 3. Reload preserves off-route exclusions and history
     saveDemoState(offRoute)
     const reloaded = loadDemoState().state
-    expect(buildDemoStatsChapterAccuracy(reloaded, 'demo-subj-9709').find((r) => r.chapter_id === 'demo-ch-9709-5')).toBeUndefined()
+    expect(buildDemoStatsChapterAccuracy(reloaded, 'demo-subj-9709').find((r) => r.chapter_id === 'demo-ch-9709-pure-3-8')).toBeUndefined()
 
     // 4. Archive Physics (9702): Physics current-route chapter analytics become empty, history preserved, Math untouched
     const archivedPhys = demoArchiveSubject(reloaded, 'demo-subj-9702').nextState
@@ -1591,7 +1594,7 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     const physDetailArchived = buildDemoSubjectDetail(archivedPhys, 'demo-subj-9702')!
     expect(physDetailArchived.groups.flatMap((g) => g.chapters).every((c) => c.avgScore === null)).toBe(true)
     expect(archivedPhys.papers.some((p) => p.subject_id === 'demo-subj-9702')).toBe(true)
-    expect(buildDemoStatsChapterAccuracy(archivedPhys, 'demo-subj-9709').find((r) => r.chapter_id === 'demo-ch-9709-1')).toMatchObject({
+    expect(buildDemoStatsChapterAccuracy(archivedPhys, 'demo-subj-9709').find((r) => r.chapter_id === 'demo-ch-9709-pure-1-1')).toMatchObject({
       total_obtained: 22,
       total_available: 25,
     })
@@ -1606,14 +1609,58 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
     ]).nextState
 
     const restoredStats = buildDemoStatsChapterAccuracy(restoredMath, 'demo-subj-9709')
-    expect(restoredStats.find((r) => r.chapter_id === 'demo-ch-9709-5')).toMatchObject({
+    expect(restoredStats.find((r) => r.chapter_id === 'demo-ch-9709-pure-3-8')).toMatchObject({
       total_obtained: 42,
       total_available: 55,
     })
-    expect(restoredStats.find((r) => r.chapter_id === 'demo-ch-9709-6')).toMatchObject({
+    expect(restoredStats.find((r) => r.chapter_id === 'demo-ch-9709-pure-3-9')).toMatchObject({
       total_obtained: 24,
       total_available: 35,
     })
     expect(buildDemoStatsChapterAccuracy(restoredMath, 'demo-subj-9702').length).toBeGreaterThan(0)
+  })
+
+  it('provides the full 144-chapter SQL-derived catalogue, dynamic mission replacement, paper stage tagging, and one-time reset for legacy non-canonical chapters', () => {
+    const bundles = buildDemoCatalogue('2026-12-14', undefined, { includeUnenrolled: true })
+    const counts = Object.fromEntries(bundles.map((b) => [b.subject.code, b.chapters.length]))
+    expect(counts).toEqual({
+      '9709': 38,
+      '9231': 24,
+      '9702': 25,
+      '9701': 37,
+      '9618': 20,
+    })
+
+    // Practical papers: Physics P3/P5 and Chemistry P3/P5 have no direct chapter rows; CS P4 maps Ch 19 & 20
+    const phys = bundles.find((b) => b.subject.code === '9702')!
+    expect(phys.routeContext.chapters.some((c) => c.paperIds.includes('demo-sp-9702-p3'))).toBe(false)
+    expect(phys.routeContext.chapters.some((c) => c.paperIds.includes('demo-sp-9702-p5'))).toBe(false)
+    const cs = bundles.find((b) => b.subject.code === '9618')!
+    const csP4Chapters = cs.routeContext.chapters.filter((c) => c.paperIds.includes('demo-sp-9618-p4')).map((c) => c.number)
+    expect(csP4Chapters).toEqual([19, 20])
+
+    // Dynamic mission replacement continues working when static replacementPool is empty
+    const seed = createDemoSeedState('2026-12-14')
+    const exhausted = { ...seed, replacementPool: [] }
+    const repl = demoReplaceMission(exhausted, exhausted.missions[0].id)
+    expect(repl.error).toBeUndefined()
+    expect(repl.result?.new_mission.id).not.toBe(exhausted.missions[0].id)
+
+    // Paper stage tagging updates untagged paper cleanly
+    const untagged = seed.papers.find((p) => p.stage === null)!
+    expect(untagged).toBeDefined()
+    const tagged = demoTagPaperStage(seed, untagged.id, 'a2')
+    expect(tagged.error).toBeUndefined()
+    expect(tagged.nextState.papers.find((p) => p.id === untagged.id)?.stage).toBe('a2')
+
+    // Legacy v4 saved state with old non-canonical chapter ID triggers clean one-time reset
+    const legacyNonCanonical = {
+      ...seed,
+      schemaVersion: 4,
+      chapterProgress: {
+        'demo-ch-9709-4': { notes_status: 'complete', confidence: 5, updated_at: '2026-12-10T08:00:00.000Z' },
+      },
+    }
+    expect(parseDemoState(JSON.stringify(legacyNonCanonical))).toBeNull()
   })
 })

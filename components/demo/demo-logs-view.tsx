@@ -7,6 +7,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { LogsWorkspace } from '@/components/papers/logs-workspace'
 import { LogPaperModal } from '@/components/papers/log-paper-modal'
 import { PaperCard } from '@/components/papers/paper-card'
+import PaperStageTagger from '@/components/papers/paper-stage-tagger'
 import { useDemo } from '@/lib/demo/provider'
 import {
   buildDemoLogsData,
@@ -38,6 +39,7 @@ export function DemoLogsView() {
     logQuestionPractice,
     updateQuestionPractice,
     updatePaperQuestions,
+    tagPaperStage,
     deletePaper,
     deletePracticeSession,
   } = useDemo()
@@ -53,6 +55,7 @@ export function DemoLogsView() {
 
   const { papers, paperQuestions, sessions, formSubjects, userSubjects, catalogue } =
     buildDemoLogsData(state, selectedSubjectId)
+  const untaggedPapers = papers.filter((p) => !p.stage)
   const demoPaperCatalogue = useMemo(
     () =>
       buildDemoPaperModalCatalogue(
@@ -243,6 +246,18 @@ export function DemoLogsView() {
         onDeleteSessionDemo={deletePracticeSession}
       >
         <section aria-label="Full papers history" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <PaperStageTagger
+            untaggedPapers={untaggedPapers}
+            pendingAssignments={{}}
+            onTag={(paperId, stage) => {
+              const outcome = tagPaperStage(paperId, stage)
+              if (outcome.error) {
+                setActionNotice(outcome.error)
+              } else {
+                setActionNotice(`Tagged paper as ${stage.toUpperCase()}. Demo analytics updated.`)
+              }
+            }}
+          />
           {papers.length === 0 ? (
             <div className="card" style={{ padding: 24, color: 'var(--text-muted)' }}>
               No full papers logged for this filter yet.
@@ -637,7 +652,7 @@ export function DemoLogsView() {
             )}
 
             <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Paper stage re-tagging and standalone paper-detail routes remain disabled in demo mode.
+              Changes stay in your browser session and update demo analytics immediately.
             </p>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>

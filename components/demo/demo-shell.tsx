@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useRef, type ReactNode } from 'react'
-import { RotateCcw, Compass, Info, LogIn, X, ArrowRight, ArrowLeft } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { RotateCcw, Compass, Info, LogIn, X, ArrowRight, ArrowLeft, Sparkles } from 'lucide-react'
 import NavLink from '@/components/nav-link'
 import MotionProvider from '@/components/motion-provider'
+import WhatsNewModal from '@/components/whats-new-modal'
 import { Dialog } from '@/components/ui/dialog'
 import { CURRENT_RELEASE } from '@/lib/version'
 import { useDemo } from '@/lib/demo/provider'
@@ -53,6 +54,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
 
   const tourTriggerRef = useRef<HTMLButtonElement>(null)
   const overviewTriggerRef = useRef<HTMLButtonElement>(null)
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false)
 
   const tourOpen = hydrated && !state.tourDismissed
   const currentTourStep = TOUR_STEPS[state.tourStep] ?? TOUR_STEPS[0]
@@ -188,6 +190,15 @@ export function DemoShell({ children }: { children: ReactNode }) {
               >
                 <Info size={14} aria-hidden="true" />
                 <span>Project overview</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost touch-target-btn"
+                onClick={() => setWhatsNewOpen(true)}
+                style={{ minHeight: 44, padding: '0 12px', fontSize: '0.8125rem', gap: 6 }}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>What&apos;s new</span>
               </button>
               <button
                 type="button"
@@ -451,6 +462,11 @@ export function DemoShell({ children }: { children: ReactNode }) {
             </div>
           </div>
         </Dialog>
+
+        <WhatsNewModal
+          controlledOpen={whatsNewOpen}
+          onControlledClose={() => setWhatsNewOpen(false)}
+        />
       </div>
     </MotionProvider>
   )

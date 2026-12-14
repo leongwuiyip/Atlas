@@ -61,6 +61,7 @@ const MissionSchema = z.object({
   skip_reason: z.string().max(200).nullable().optional(),
   skipped_at: z.string().max(100).nullable().optional(),
   completed_at: z.string().max(100).nullable(),
+  completion_attempt: z.number().int().min(0).max(1000).optional(),
   generated_at: z.string().min(1).max(100),
 })
 
@@ -160,6 +161,7 @@ const SubjectEnrollmentSchema = z.object({
   a2_unlocked_at: z.string().max(100).nullable(),
   a2_unlock_method: z.enum(['normal_transition', 'manual']).nullable(),
   exam_date: isoDateSchema.nullable(),
+  priority: z.number().int().min(1).max(5).optional(),
   paper_selections: z
     .array(
       z.object({
@@ -189,8 +191,35 @@ const StageResultSchema = z
     message: 'Invalid stage result bounds or carry-forward configuration',
   })
 
+const XpEventSchema = z.object({
+  id: nonEmptyShortStr,
+  event_type: z.enum([
+    'mission_complete',
+    'mission_undo',
+    'achievement_unlock',
+    'streak_bonus_7',
+    'streak_bonus_30',
+    'streak_bonus_100',
+    'notes_complete',
+    'notes_in_progress',
+    'confidence_update',
+    'paper_attempt',
+  ]),
+  xp_amount: z.number().int().min(-10000).max(10000),
+  reference_id: z.string().max(200).nullable(),
+  completion_attempt: z.number().int().min(0).max(1000).nullable().optional(),
+  bonus: z.string().max(100).nullable().optional(),
+  achievement_key: z.string().max(100).nullable().optional(),
+  created_at: z.string().min(1).max(100),
+})
+
+const UnlockedAchievementSchema = z.object({
+  key: nonEmptyShortStr,
+  unlocked_at: z.string().min(1).max(100),
+})
+
 const DemoStateSchema = z.object({
-  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(DEMO_SCHEMA_VERSION)]),
+  schemaVersion: z.literal(DEMO_SCHEMA_VERSION),
   seedDate: isoDateSchema,
   profile: z.object({
     username: nonEmptyShortStr,
@@ -207,7 +236,7 @@ const DemoStateSchema = z.object({
     last_date: isoDateSchema.nullable(),
     active_today: z.boolean(),
   }),
-  missions: z.array(MissionSchema).max(20),
+  missions: z.array(MissionSchema).max(200),
   replacementPool: z.array(MissionSchema).max(20),
   chapterProgress: z.record(
     nonEmptyShortStr,
@@ -215,6 +244,8 @@ const DemoStateSchema = z.object({
       notes_status: z.enum(['none', 'in_progress', 'complete']),
       confidence: z.number().int().min(1).max(5).nullable(),
       updated_at: z.string().min(1).max(100),
+      last_reviewed_at: z.string().max(100).nullable().optional(),
+      revision_count: z.number().int().min(0).max(1000).optional(),
     })
   ),
   papers: z.array(PaperSchema).max(100),
@@ -223,6 +254,8 @@ const DemoStateSchema = z.object({
   targetGrades: z.record(nonEmptyShortStr, z.enum(['A*', 'A', 'B', 'C', 'D', 'E'])).optional(),
   subjectEnrollments: z.record(nonEmptyShortStr, SubjectEnrollmentSchema).optional(),
   stageResults: z.array(StageResultSchema).max(50).optional(),
+  xpEvents: z.array(XpEventSchema).max(2000),
+  unlockedAchievements: z.array(UnlockedAchievementSchema).max(50),
   tourDismissed: z.boolean(),
   tourStep: z.number().int().min(0).max(2),
 })
@@ -255,6 +288,11 @@ export function parseDemoState(raw: string): DemoState | null {
       ? { ...defaultTargetGrades, ...data.targetGrades }
       : defaultTargetGrades
     const stageResults = data.stageResults ?? []
+    const seenAchKeys = new Set<string>()
+    for (const ua of data.unlockedAchievements) {
+      if (seenAchKeys.has(ua.key)) return null
+      seenAchKeys.add(ua.key)
+    }
 
     const canonicalBundles = buildDemoCatalogue(data.seedDate, undefined, {
       includeArchived: true,

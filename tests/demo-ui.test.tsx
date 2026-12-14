@@ -230,7 +230,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
 
   it('updates demo target grade on detail view and reflects on subjects list without calling server actions', () => {
     render(
-      <DemoProvider initialSeedDate="2026-12-09">
+      <DemoProvider>
         <DemoSubjectDetailView subjectId="demo-subj-9709" />
         <DemoSubjectsView />
       </DemoProvider>
@@ -248,7 +248,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
 
   it('renders persistent demo banner, 3-step tour, project overview, and reset in DemoShell', async () => {
     render(
-      <DemoProvider initialSeedDate="2026-12-09">
+      <DemoProvider>
         <DemoShell>
           <DemoDashboardView />
         </DemoShell>
@@ -280,22 +280,22 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
 
     // Mission complete, undo, and reset
     const completeBtn = screen.getByRole('button', {
-      name: /Complete mission: Revisit Physics Ch 3/i,
+      name: /Complete mission: Revisit Physics Ch 10/i,
     })
     fireEvent.click(completeBtn)
     expect(
-      await screen.findByRole('button', { name: /Undo completion for mission: Revisit Physics Ch 3/i })
+      await screen.findByRole('button', { name: /Undo completion for mission: Revisit Physics Ch 10/i })
     ).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /reset demo/i }))
     expect(
-      screen.getByRole('button', { name: /Complete mission: Revisit Physics Ch 3/i })
+      screen.getByRole('button', { name: /Complete mission: Revisit Physics Ch 10/i })
     ).toBeTruthy()
   })
 
   it('logs multi-question practice, edits with cancel/save, and updates full-paper breakdown', async () => {
     render(
-      <DemoProvider initialSeedDate="2026-12-09">
+      <DemoProvider>
         <DemoLogsView />
         <DemoStatsView />
       </DemoProvider>
@@ -374,7 +374,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
   })
 
   it('rejects non-practice mutations exceeding MAX_SAVED_STATE_BYTES, preserves prior state, and recovers via delete or reset', async () => {
-    const seed = createDemoSeedState('2026-12-09')
+    const seed = createDemoSeedState()
     const baseSession = seed.practiceSessions[0]
     const makeFillerSession = (id: string, itemCount: number) => ({
       ...baseSession,
@@ -402,7 +402,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       practiceSessions: [
         ...seed.practiceSessions,
         makeFillerSession('filler-session-1', 200),
-        makeFillerSession('filler-session-2', 150),
+        makeFillerSession('filler-session-2', 145),
       ],
     }
 
@@ -422,8 +422,8 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     nearLimitState.practiceSessions = [...nearLimitState.practiceSessions, padSession]
     for (let i = 0; i < padSession.items.length; i += 1) {
       const rem = MAX_SAVED_STATE_BYTES - JSON.stringify(nearLimitState).length
-      if (rem <= 2000) break
-      padSession.items[i].notes = 'q'.repeat(Math.min(900, rem - 50))
+      if (rem <= 1000) break
+      padSession.items[i].notes = 'q'.repeat(Math.min(900, rem - 100))
     }
     const finalRem = MAX_SAVED_STATE_BYTES - JSON.stringify(nearLimitState).length
     expect(finalRem).toBeGreaterThan(0)
@@ -442,7 +442,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     }
 
     render(
-      <DemoProvider initialSeedDate="2026-12-09">
+      <DemoProvider>
         <Harness />
       </DemoProvider>
     )
@@ -541,7 +541,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     }
 
     render(
-      <DemoProvider initialSeedDate="2026-12-09">
+      <DemoProvider>
         <Harness />
       </DemoProvider>
     )
@@ -567,7 +567,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
   })
 
   it('filters full-paper breakdown chapters by paper mapping and disables editing for legacy papers', async () => {
-    const seed = createDemoSeedState('2026-12-09')
+    const seed = createDemoSeedState()
     const mathP1Paper = seed.papers.find(
       (p) => p.subject_id === 'demo-subj-9709' && p.subject_paper_id === 'demo-sp-9709-p1'
     )!
@@ -586,7 +586,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     )
 
     render(
-      <DemoProvider initialSeedDate="2026-12-09">
+      <DemoProvider>
         <DemoLogsView />
       </DemoProvider>
     )
@@ -601,8 +601,14 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     const optionTexts = Array.from(chapterSelect.querySelectorAll('option')).map((o) => o.textContent)
     expect(optionTexts).toEqual([
       'Select chapter…',
-      'Ch 1: Quadratics & Functions',
-      'Ch 2: Differentiation & Integration (P1)',
+      'Ch 1: Quadratics',
+      'Ch 2: Functions',
+      'Ch 3: Coordinate Geometry',
+      'Ch 4: Circular Measure',
+      'Ch 5: Trigonometry',
+      'Ch 6: Series',
+      'Ch 7: Differentiation',
+      'Ch 8: Integration',
     ])
     fireEvent.click(within(p1Dialog).getByRole('button', { name: /^cancel$/i }))
 
@@ -617,7 +623,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
   })
 
   it('starts unmapped paper breakdowns with blank inputs, rejects incomplete rows, distinguishes 0 from empty, and saves valid partial/complete breakdowns', async () => {
-    const seed = createDemoSeedState('2026-12-09')
+    const seed = createDemoSeedState()
     const basePaper = seed.papers.find(
       (p) => p.subject_id === 'demo-subj-9709' && p.subject_paper_id === 'demo-sp-9709-p1'
     )!
@@ -632,7 +638,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     )
 
     render(
-      <DemoProvider initialSeedDate="2026-12-09">
+      <DemoProvider>
         <DemoLogsView />
         <DemoStatsView />
       </DemoProvider>
@@ -662,7 +668,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     expect(within(highDlg).getByRole('alert').textContent).toMatch(/select an eligible chapter/i)
 
     // Incomplete: chapter selected, obtained empty ('') -> NOT coerced to 0
-    fireEvent.change(chSel, { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(chSel, { target: { value: 'demo-ch-9709-pure-1-1' } })
     fireEvent.click(within(highDlg).getByRole('button', { name: /save breakdown/i }))
     expect(within(highDlg).getByRole('alert').textContent).toMatch(/enter obtained marks/i)
 
@@ -678,7 +684,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     // 3. Valid partial breakdown on 72/75 saves cleanly
     fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/HIGH/72' }))
     const highDlg2 = await screen.findByRole('dialog')
-    fireEvent.change(within(highDlg2).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(within(highDlg2).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-pure-1-1' } })
     fireEvent.change(within(highDlg2).getByLabelText(/Breakdown row 1 obtained marks/i), { target: { value: '12' } })
     fireEvent.change(within(highDlg2).getByLabelText(/Breakdown row 1 available marks/i), { target: { value: '15' } })
     fireEvent.click(within(highDlg2).getByRole('button', { name: /save breakdown/i }))
@@ -689,7 +695,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     // 4. Explicit '0' obtained marks on 0/75 saves cleanly
     fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/ZERO/0' }))
     const zeroDlg = await screen.findByRole('dialog')
-    fireEvent.change(within(zeroDlg).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(within(zeroDlg).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-pure-1-1' } })
     fireEvent.change(within(zeroDlg).getByLabelText(/Breakdown row 1 obtained marks/i), { target: { value: '0' } })
     fireEvent.change(within(zeroDlg).getByLabelText(/Breakdown row 1 available marks/i), { target: { value: '15' } })
     fireEvent.click(within(zeroDlg).getByRole('button', { name: /save breakdown/i }))
@@ -701,10 +707,10 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/FULL/75' }))
     const fullDlg = await screen.findByRole('dialog')
     fireEvent.click(within(fullDlg).getByRole('button', { name: /add chapter row/i }))
-    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 1 chapter/i), { target: { value: 'demo-ch-9709-pure-1-1' } })
     fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 1 obtained marks/i), { target: { value: '35' } })
     fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 1 available marks/i), { target: { value: '35' } })
-    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 2 chapter/i), { target: { value: 'demo-ch-9709-2' } })
+    fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 2 chapter/i), { target: { value: 'demo-ch-9709-pure-1-2' } })
     fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 2 obtained marks/i), { target: { value: '40' } })
     fireEvent.change(within(fullDlg).getByLabelText(/Breakdown row 2 available marks/i), { target: { value: '40' } })
     fireEvent.click(within(fullDlg).getByRole('button', { name: /save breakdown/i }))
@@ -718,7 +724,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
   })
 
   it('preserves null and no-longer-eligible saved breakdown mappings without substituting defaults, supports explicit remapping and cancellation', async () => {
-    const seed = createDemoSeedState('2026-12-09')
+    const seed = createDemoSeedState()
     const basePaper = seed.papers.find(
       (p) => p.subject_id === 'demo-subj-9709' && p.subject_paper_id === 'demo-sp-9709-p1'
     )!
@@ -751,8 +757,8 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
         id: 'pq-stale-1',
         paper_id: 'p-stale-ch',
         subject_id: 'demo-subj-9709',
-        chapter_id: 'demo-ch-9709-3', // Statistics 1, not eligible for Pure 1
-        chapter_ids: ['demo-ch-9709-3'],
+        chapter_id: 'demo-ch-9709-pure-3-8', // Pure 3, not eligible for Pure 1
+        chapter_ids: ['demo-ch-9709-pure-3-8'],
         marks_obtained: 12,
         marks_available: 15,
       },
@@ -767,7 +773,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     )
 
     render(
-      <DemoProvider initialSeedDate="2026-12-09">
+      <DemoProvider>
         <DemoLogsView />
         <DemoStatsView />
       </DemoProvider>
@@ -788,7 +794,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/NULL/23' }))
     const nullDlg2 = await screen.findByRole('dialog')
     fireEvent.change(within(nullDlg2).getByLabelText(/Breakdown row 1 chapter/i), {
-      target: { value: 'demo-ch-9709-1' },
+      target: { value: 'demo-ch-9709-pure-1-1' },
     })
     fireEvent.click(within(nullDlg2).getByRole('button', { name: /save breakdown/i }))
     await waitFor(() => {
@@ -796,26 +802,26 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     })
     expect(
       loadDemoState().state.paperQuestions.find((q) => q.paper_id === 'p-null-ch')?.chapter_id
-    ).toBe('demo-ch-9709-1')
+    ).toBe('demo-ch-9709-pure-1-1')
 
     // 2. No-longer-eligible saved chapter_id is preserved & shown without silent replacement
     fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/STALE/23' }))
     const staleDlg = await screen.findByRole('dialog')
     const staleSelect = within(staleDlg).getByLabelText(/Breakdown row 1 chapter/i) as HTMLSelectElement
-    expect(staleSelect.value).toBe('demo-ch-9709-3')
+    expect(staleSelect.value).toBe('demo-ch-9709-pure-3-8')
     expect(within(staleDlg).getByText(/No longer eligible for this paper/i)).toBeTruthy()
     fireEvent.click(within(staleDlg).getByRole('button', { name: /save breakdown/i }))
     expect(within(staleDlg).getByRole('alert').textContent).toMatch(/eligible chapter mapped to this paper/i)
     fireEvent.click(within(staleDlg).getByRole('button', { name: /^cancel$/i }))
     expect(loadDemoState().state.paperQuestions.find((q) => q.id === 'pq-stale-1')?.chapter_id).toBe(
-      'demo-ch-9709-3'
+      'demo-ch-9709-pure-3-8'
     )
 
     // Explicit remap of stale row succeeds
     fireEvent.click(screen.getByRole('button', { name: 'Question breakdown for 9709/12/STALE/23' }))
     const staleDlg2 = await screen.findByRole('dialog')
     fireEvent.change(within(staleDlg2).getByLabelText(/Breakdown row 1 chapter/i), {
-      target: { value: 'demo-ch-9709-2' },
+      target: { value: 'demo-ch-9709-pure-1-2' },
     })
     fireEvent.click(within(staleDlg2).getByRole('button', { name: /save breakdown/i }))
     await waitFor(() => {
@@ -823,7 +829,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     })
     expect(
       loadDemoState().state.paperQuestions.find((q) => q.paper_id === 'p-stale-ch')?.chapter_id
-    ).toBe('demo-ch-9709-2')
+    ).toBe('demo-ch-9709-pure-1-2')
     expect(mockLogPaper).not.toHaveBeenCalled()
     expect(mockUpdatePaper).not.toHaveBeenCalled()
     expect(mockCreateBrowserClient).not.toHaveBeenCalled()
@@ -886,11 +892,11 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     // Chapter options are filtered to Physics Paper 1 (AS chapters only, not A2 chapters)
     const q1Chapter = within(dlg).getByLabelText('Question 1 chapter') as HTMLSelectElement
     const q1ChapterValues = Array.from(q1Chapter.querySelectorAll('option')).map((o) => o.value)
-    expect(q1ChapterValues).toContain('demo-ch-9702-1')
-    expect(q1ChapterValues).not.toContain('demo-ch-9702-4')
+    expect(q1ChapterValues).toContain('demo-ch-9702-as-core-1')
+    expect(q1ChapterValues).not.toContain('demo-ch-9702-a2-core-12')
 
     // Log Q1 mapped to Physical Quantities & Units (8/10) and Q2 unmapped (7/10) -> paper total 15/20
-    fireEvent.change(q1Chapter, { target: { value: 'demo-ch-9702-1' } })
+    fireEvent.change(q1Chapter, { target: { value: 'demo-ch-9702-as-core-1' } })
     fireEvent.change(within(dlg).getByLabelText('Question 1 marks available'), { target: { value: '10' } })
     fireEvent.change(within(dlg).getByLabelText('Question 1 marks obtained'), { target: { value: '8' } })
     fireEvent.click(within(dlg).getByRole('button', { name: 'Add Question' }))
@@ -948,13 +954,13 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
 
     expect(await within(paperDlg).findByRole('heading', { name: 'Questions' })).toBeTruthy()
     fireEvent.change(within(paperDlg).getByLabelText('Question 1 number'), { target: { value: '2(a)' } })
-    fireEvent.change(within(paperDlg).getByLabelText('Question 1 chapter'), { target: { value: 'demo-ch-9709-1' } })
+    fireEvent.change(within(paperDlg).getByLabelText('Question 1 chapter'), { target: { value: 'demo-ch-9709-pure-1-1' } })
     fireEvent.change(within(paperDlg).getByLabelText('Question 1 marks available'), { target: { value: '10' } })
     fireEvent.change(within(paperDlg).getByLabelText('Question 1 marks obtained'), { target: { value: '8' } })
 
     fireEvent.click(within(paperDlg).getByRole('button', { name: 'Add Question' }))
     fireEvent.change(within(paperDlg).getByLabelText('Question 2 number'), { target: { value: '2(b)' } })
-    fireEvent.change(within(paperDlg).getByLabelText('Question 2 chapter'), { target: { value: 'demo-ch-9709-2' } })
+    fireEvent.change(within(paperDlg).getByLabelText('Question 2 chapter'), { target: { value: 'demo-ch-9709-pure-1-2' } })
     fireEvent.change(within(paperDlg).getByLabelText('Question 2 marks available'), { target: { value: '10' } })
     fireEvent.change(within(paperDlg).getByLabelText('Question 2 marks obtained'), { target: { value: '7' } })
 
@@ -1566,7 +1572,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       ...baseSession,
       id: 'filler-chapter-pad',
       notes: '',
-      items: Array.from({ length: 10 }, (_, idx) => ({
+      items: Array.from({ length: 35 }, (_, idx) => ({
         ...baseSession.items[0],
         id: `filler-ch-pad-item-${idx}`,
         session_id: 'filler-chapter-pad',
@@ -1580,14 +1586,15 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       practiceSessions: [...seed.practiceSessions],
     }
     let fillerIdx = 1
-    while (MAX_SAVED_STATE_BYTES - JSON.stringify(nearLimitState).length > 15_000) {
+    const padSize = JSON.stringify(padSession).length + 4
+    while (MAX_SAVED_STATE_BYTES - JSON.stringify(nearLimitState).length > padSize + 30_000) {
       nearLimitState.practiceSessions.push(makeFiller(`filler-ch-${fillerIdx++}`, 40))
     }
     nearLimitState.practiceSessions.push(padSession)
     for (let i = 0; i < padSession.items.length; i += 1) {
       const rem = MAX_SAVED_STATE_BYTES - JSON.stringify(nearLimitState).length
-      if (rem <= 2000) break
-      padSession.items[i].notes = 'q'.repeat(Math.min(900, rem - 50))
+      if (rem <= 1000) break
+      padSession.items[i].notes = 'q'.repeat(Math.min(900, rem - 100))
     }
     const finalRem = MAX_SAVED_STATE_BYTES - JSON.stringify(nearLimitState).length
     expect(finalRem).toBeGreaterThan(0)
@@ -1679,6 +1686,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
 
   it('ignores popstate events in StatsWorkspace demoMode without triggering protected loads, cache writes, or invalid subject selection', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    window.history.replaceState(null, '', '/demo/stats')
 
     render(
       <DemoProvider initialSeedDate="2026-12-10">
@@ -1727,8 +1735,9 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       <PaperCard paper={samplePaper} timeZone="UTC" demoMode />
     )
 
-    // No /past-papers link in demoMode
-    expect(screen.queryByRole('link', { name: /View attempt/i })).toBeNull()
+    // DemoPaperCard links to /demo/past-papers/[id] (never signed-in /past-papers/[id])
+    const detailLink = screen.getByRole('link', { name: /View attempt/i })
+    expect(detailLink.getAttribute('href')).toBe('/demo/past-papers/demo-paper-1')
     const editDisabledBtn = screen.getByRole('button', { name: /Edit paper 9709\/12\/M\/J\/24/i }) as HTMLButtonElement
     const deleteDisabledBtn = screen.getByRole('button', { name: /Delete paper 9709\/12\/M\/J\/24/i }) as HTMLButtonElement
     expect(editDisabledBtn.disabled).toBe(true)
@@ -1750,5 +1759,55 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     expect(onDelete).toHaveBeenCalledTimes(1)
     expect(mockDeletePaper).not.toHaveBeenCalled()
     expect(mockInvalidateSessionCache).not.toHaveBeenCalled()
+  })
+
+  it('supports PaperStageTagger, DemoPaperDetailView, WhatsNewModal in DemoShell, and URL sync in DemoStatsView', async () => {
+    window.history.replaceState(null, '', '/demo/logs')
+    const { unmount } = render(
+      <DemoProvider initialSeedDate="2026-12-14">
+        <DemoShell>
+          <DemoLogsView />
+        </DemoShell>
+      </DemoProvider>
+    )
+
+    // 1. PaperStageTagger renders for seeded untagged paper 9709/42/M/J/24 and tags it as A2
+    expect(await screen.findByText(/Tag Past Paper Stage \(1 untagged paper\)/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Tag 9709\/42\/M\/J\/24 as A2/i }))
+    await waitFor(() => {
+      expect(screen.queryByText(/Tag Past Paper Stage/i)).toBeNull()
+    })
+
+    // 2. What's New opens from DemoShell without colliding with Tour
+    fireEvent.click(screen.getByRole('button', { name: /Skip tour/i }))
+    fireEvent.click(screen.getByRole('button', { name: /What's new/i }))
+    expect(await screen.findByRole('heading', { name: /What’s New in Atlas/i })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Got it/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: /What’s New in Atlas/i })).toBeNull()
+    })
+    unmount()
+
+    // 3. DemoPaperDetailView renders full paper detail & question table
+    const { DemoPaperDetailView } = await import('@/components/demo/demo-paper-detail-view')
+    const detailView = render(
+      <DemoProvider initialSeedDate="2026-12-14">
+        <DemoPaperDetailView paperId="demo-paper-1" />
+      </DemoProvider>
+    )
+    expect(await screen.findByRole('heading', { name: '9709/12/M/J/24' })).toBeTruthy()
+    expect(screen.getByText(/Back to Logs/i)).toBeTruthy()
+    detailView.unmount()
+
+    // 4. DemoStatsView updates ?subject= URL query via pushState
+    window.history.replaceState(null, '', '/demo/stats')
+    render(
+      <DemoProvider initialSeedDate="2026-12-14">
+        <DemoStatsView />
+      </DemoProvider>
+    )
+    const mathLink = await screen.findByRole('link', { name: /Mathematics/i })
+    fireEvent.click(mathLink)
+    expect(window.location.search).toBe('?subject=demo-subj-9709')
   })
 })

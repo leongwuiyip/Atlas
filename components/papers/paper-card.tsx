@@ -148,20 +148,14 @@ export function PaperCard({
           padding: '14px 16px',
         }}
       >
-        {/* Left: paper code + subject + stage as accessible primary link (non-link in demo mode) */}
-        {demoMode ? (
-          <div className="paper-card-primary-link">
-            {headerContent}
-          </div>
-        ) : (
-          <Link
-            href={`/past-papers/${paper.id}`}
-            aria-label={`View attempt for ${paper.paper_code}`}
-            className="paper-card-primary-link"
-          >
-            {headerContent}
-          </Link>
-        )}
+        {/* Left: paper code + subject + stage as accessible primary link */}
+        <Link
+          href={demoMode ? `/demo/past-papers/${paper.id}` : `/past-papers/${paper.id}`}
+          aria-label={`View attempt for ${paper.paper_code}`}
+          className="paper-card-primary-link"
+        >
+          {headerContent}
+        </Link>
 
         {/* Bottom / secondary row container */}
         <div className="paper-card-bottom-row">

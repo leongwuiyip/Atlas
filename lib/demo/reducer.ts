@@ -1,3 +1,4 @@
+import { dateInTimeZone } from '@/lib/date'
 import { z } from 'zod'
 import type { CompleteMissionResult, DailyMission } from '@/lib/actions/dashboard'
 import {
@@ -5,6 +6,7 @@ import {
   applyMissionReplace,
   applyMissionUndo,
 } from '@/lib/dashboard-state'
+import { evaluateDemoAchievements } from './achievements'
 import { isMissionUndoAvailable } from '@/lib/mission-undo'
 import { eligiblePracticeChapterIds, withPracticeEligibility } from '@/lib/practice-analytics'
 import { canAddSubject, canRemoveSubject } from '@/lib/subject-management'
@@ -26,6 +28,7 @@ import type {
 } from '@/types'
 import type { NotesStatus, PaperSession, PaperStage, ReplaceMissionResult, UndoMissionResult } from '@/types/database'
 import type { PracticeCreateInput, PracticeSessionRead, PracticeUpdateInput } from '@/types/practice-sessions'
+import { generateDemoDailyMissionsForDate, selectDemoReplacementMission } from './missions'
 import { buildDemoCatalogue, DEMO_USER_ID } from './seed'
 import {
   DEMO_PAPER_VARIANTS,
@@ -36,7 +39,14 @@ import {
   type DemoPaperVariant,
 } from './selectors'
 import { validateDemoStateForPersistence } from './storage'
-import type { DemoPaperQuestion, DemoState, DemoSubjectBundle, DemoSubjectEnrollmentState } from './types'
+import type {
+  DemoPaperQuestion,
+  DemoState,
+  DemoStreak,
+  DemoSubjectBundle,
+  DemoSubjectEnrollmentState,
+  DemoXpEvent,
+} from './types'
 
 export interface DemoFullPaperInput {
   subjectId: string
@@ -67,6 +77,141 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 }
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const ms = Date.parse(`${isoDate}T00:00:00Z`)
+  if (!Number.isFinite(ms)) return isoDate
+  return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10)
+}
+
+export function updateDemoStreak(
+  streak: DemoStreak,
+  localToday: string,
+  missionId: string | null,
+  attempt: number | null,
+  nowIso: string
+): { nextStreak: DemoStreak; milestoneEvent: DemoXpEvent | null } {
+  if (streak.last_date === localToday) {
+    return {
+      nextStreak: { ...streak, active_today: true },
+      milestoneEvent: null,
+    }
+  }
+
+  const localYesterday = shiftIsoDate(localToday, -1)
+  if (streak.last_date === localYesterday) {
+    const nextCurrent = streak.current + 1
+    const nextLongest = Math.max(streak.longest, nextCurrent)
+    let milestoneEvent: DemoXpEvent | null = null
+    if (nextCurrent === 7) {
+      milestoneEvent = {
+        id: makeId('demo-xp'),
+        event_type: 'streak_bonus_7',
+        xp_amount: 150,
+        reference_id: missionId,
+        completion_attempt: attempt,
+        bonus: null,
+        achievement_key: null,
+        created_at: nowIso,
+      }
+    } else if (nextCurrent === 30) {
+      milestoneEvent = {
+        id: makeId('demo-xp'),
+        event_type: 'streak_bonus_30',
+        xp_amount: 500,
+        reference_id: missionId,
+        completion_attempt: attempt,
+        bonus: null,
+        achievement_key: null,
+        created_at: nowIso,
+      }
+    } else if (nextCurrent === 100) {
+      milestoneEvent = {
+        id: makeId('demo-xp'),
+        event_type: 'streak_bonus_100',
+        xp_amount: 2000,
+        reference_id: missionId,
+        completion_attempt: attempt,
+        bonus: null,
+        achievement_key: null,
+        created_at: nowIso,
+      }
+    }
+
+    return {
+      nextStreak: {
+        current: nextCurrent,
+        longest: nextLongest,
+        last_date: localToday,
+        active_today: true,
+      },
+      milestoneEvent,
+    }
+  }
+
+  return {
+    nextStreak: {
+      current: 1,
+      longest: Math.max(streak.longest, 1),
+      last_date: localToday,
+      active_today: true,
+    },
+    milestoneEvent: null,
+  }
+}
+
+export function recalculateDemoStreak(state: DemoState, localToday: string): DemoStreak {
+  const activeDates = new Set<string>()
+  for (const m of state.missions) {
+    if (m.status === 'completed') activeDates.add(m.mission_date)
+  }
+  for (const p of state.papers) {
+    activeDates.add(p.attempted_at)
+  }
+
+  const sorted = Array.from(activeDates).sort()
+  let longestRun = 0
+  let run = 0
+  let prev: string | null = null
+  for (const d of sorted) {
+    if (prev && shiftIsoDate(prev, 1) === d) {
+      run += 1
+    } else {
+      run = 1
+    }
+    if (run > longestRun) longestRun = run
+    prev = d
+  }
+
+  const localYesterday = shiftIsoDate(localToday, -1)
+  const hasToday = activeDates.has(localToday)
+  const hasYesterday = activeDates.has(localYesterday)
+  let current = 0
+  let lastDate: string | null = sorted.length > 0 ? sorted[sorted.length - 1] : null
+
+  if (hasToday) {
+    lastDate = localToday
+    let cursor = localToday
+    while (activeDates.has(cursor)) {
+      current += 1
+      cursor = shiftIsoDate(cursor, -1)
+    }
+  } else if (hasYesterday) {
+    lastDate = localYesterday
+    let cursor = localYesterday
+    while (activeDates.has(cursor)) {
+      current += 1
+      cursor = shiftIsoDate(cursor, -1)
+    }
+  }
+
+  return {
+    current,
+    longest: Math.max(state.streak.longest, longestRun),
+    last_date: lastDate,
+    active_today: hasToday,
+  }
+}
+
 export function demoCompleteMission(
   state: DemoState,
   missionId: string,
@@ -77,10 +222,136 @@ export function demoCompleteMission(
   if (mission.status === 'completed') return { nextState: state, error: 'Mission is already completed.' }
   if (mission.status !== 'pending') return { nextState: state, error: 'Only pending missions can be completed.' }
 
-  const pendingCount = state.missions.filter((m) => m.status === 'pending').length
-  const dailyBonus = pendingCount === 1 ? 25 : 0
+  const localToday = dateInTimeZone(new Date(nowIso), state.profile.timezone)
+  if (mission.mission_date !== localToday) {
+    return { nextState: state, error: 'Missions can only be completed on their scheduled local calendar day.' }
+  }
+
+  // Inaccessible chapter guard mirroring SQL complete_mission
+  if (mission.target_entity_type === 'chapter' && mission.target_entity_id) {
+    const activeBundles = buildDemoCatalogue(state.seedDate, state.subjectEnrollments)
+    const accessible = activeBundles.some((b) =>
+      b.routeContext.chapters.some(
+        (ch) =>
+          ch.id === mission.target_entity_id &&
+          ch.isActive &&
+          (ch.stage === 'as' ||
+            ch.stage === 'shared' ||
+            (ch.stage === 'a2' && (b.enrollment.current_stage === 'a2' || b.enrollment.current_stage === 'full')) ||
+            (ch.stage === 'route_dependent' &&
+              b.paperSelections.some(
+                (sel) =>
+                  (sel.stage === 'as' ||
+                    (sel.stage === 'a2' &&
+                      (b.enrollment.current_stage === 'a2' || b.enrollment.current_stage === 'full'))) &&
+                  ((sel.subject_paper_id !== null && ch.paperIds.includes(sel.subject_paper_id)) ||
+                    sel.component_name === ch.component)
+              )))
+      )
+    )
+    if (!accessible) {
+      return { nextState: state, error: 'Mission target chapter is no longer accessible.' }
+    }
+  }
+
+  const attempt = ((mission as DailyMission & { completion_attempt?: number }).completion_attempt ?? 0) + 1
+  const newEvents: DemoXpEvent[] = []
   const missionXp = mission.xp_reward
-  const totalAwarded = missionXp + dailyBonus
+  newEvents.push({
+    id: makeId('demo-xp'),
+    event_type: 'mission_complete',
+    xp_amount: missionXp,
+    reference_id: missionId,
+    completion_attempt: attempt,
+    bonus: null,
+    achievement_key: null,
+    created_at: nowIso,
+  })
+
+  // Daily bonus (+25) when no OTHER pending mission remains for this local calendar day
+  const otherPendingToday = state.missions.some(
+    (m) => m.id !== missionId && m.mission_date === localToday && m.status === 'pending'
+  )
+  const dailyBonus = otherPendingToday ? 0 : 25
+  if (dailyBonus > 0) {
+    newEvents.push({
+      id: makeId('demo-xp'),
+      event_type: 'mission_complete',
+      xp_amount: dailyBonus,
+      reference_id: missionId,
+      completion_attempt: attempt,
+      bonus: 'all_missions_complete',
+      achievement_key: null,
+      created_at: nowIso,
+    })
+  }
+
+  const { nextStreak, milestoneEvent } = updateDemoStreak(
+    state.streak,
+    localToday,
+    missionId,
+    attempt,
+    nowIso
+  )
+  const streakBonusXp = milestoneEvent ? milestoneEvent.xp_amount : 0
+  if (milestoneEvent) newEvents.push(milestoneEvent)
+
+  // Touch last_reviewed_at on target chapter (not reversed on undo, matching SQL)
+  const nextChapterProgress = { ...state.chapterProgress }
+  if (mission.target_entity_type === 'chapter' && mission.target_entity_id) {
+    const existingProg = nextChapterProgress[mission.target_entity_id] ?? {
+      notes_status: 'none' as const,
+      confidence: null,
+      updated_at: nowIso,
+      revision_count: 0,
+    }
+    nextChapterProgress[mission.target_entity_id] = {
+      ...existingProg,
+      last_reviewed_at: nowIso,
+    }
+  }
+
+  const updatedMissions = state.missions.map((m) =>
+    m.id === missionId
+      ? { ...m, status: 'completed' as const, completed_at: nowIso, completion_attempt: attempt }
+      : m
+  )
+
+  const preAchXp = state.profile.total_xp + missionXp + dailyBonus + streakBonusXp
+  const preAchLevel = computeLevel(preAchXp)
+  const preliminaryState: DemoState = {
+    ...state,
+    profile: {
+      ...state.profile,
+      total_xp: preAchXp,
+      current_level: preAchLevel,
+      level_title: computeLevelTitle(preAchLevel),
+    },
+    streak: nextStreak,
+    missions: updatedMissions,
+    chapterProgress: nextChapterProgress,
+    xpEvents: [...state.xpEvents, ...newEvents],
+  }
+
+  const unlockedList = evaluateDemoAchievements(preliminaryState, nowIso)
+  let achievementXp = 0
+  const nextUnlocked = [...state.unlockedAchievements]
+  for (const ach of unlockedList) {
+    achievementXp += ach.xp
+    nextUnlocked.push({ key: ach.key, unlocked_at: nowIso })
+    newEvents.push({
+      id: makeId('demo-xp'),
+      event_type: 'achievement_unlock',
+      xp_amount: ach.xp,
+      reference_id: missionId,
+      completion_attempt: attempt,
+      bonus: null,
+      achievement_key: ach.key,
+      created_at: nowIso,
+    })
+  }
+
+  const totalAwarded = missionXp + dailyBonus + streakBonusXp + achievementXp
   const newTotalXp = state.profile.total_xp + totalAwarded
   const oldLevel = state.profile.current_level
   const newLevel = computeLevel(newTotalXp)
@@ -90,42 +361,54 @@ export function demoCompleteMission(
     xp_awarded: totalAwarded,
     mission_xp: missionXp,
     daily_bonus_xp: dailyBonus,
-    achievement_xp: 0,
-    streak_bonus_xp: 0,
+    achievement_xp: achievementXp,
+    streak_bonus_xp: streakBonusXp,
     total_xp_awarded: totalAwarded,
     new_total_xp: newTotalXp,
     new_level: newLevel,
     level_title: levelTitle,
     levelled_up: newLevel > oldLevel,
-    streak_days: state.streak.current,
-    achievements_unlocked: [],
+    streak_days: nextStreak.current,
+    achievements_unlocked: unlockedList,
   }
 
   const applied = applyMissionCompletion(
     {
       profile: state.profile,
-      streak: state.streak,
-      missions: state.missions,
+      streak: nextStreak,
+      missions: updatedMissions,
     },
     missionId,
     result,
     nowIso
   )
 
-  return {
-    nextState: {
-      ...state,
-      profile: {
-        ...state.profile,
-        total_xp: applied.profile.total_xp,
-        current_level: applied.profile.current_level,
-        level_title: applied.profile.level_title,
-      },
-      streak: applied.streak,
-      missions: applied.missions,
+  const nextState: DemoState = {
+    ...state,
+    profile: {
+      ...state.profile,
+      total_xp: applied.profile.total_xp,
+      current_level: applied.profile.current_level,
+      level_title: applied.profile.level_title,
     },
-    result,
+    streak: {
+      ...applied.streak,
+      current: nextStreak.current,
+      longest: nextStreak.longest,
+      last_date: nextStreak.last_date,
+      active_today: nextStreak.active_today,
+    },
+    missions: applied.missions,
+    chapterProgress: nextChapterProgress,
+    xpEvents: [...state.xpEvents, ...newEvents],
+    unlockedAchievements: nextUnlocked,
   }
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState, result }
 }
 
 export function demoUndoMission(
@@ -135,36 +418,137 @@ export function demoUndoMission(
 ): { nextState: DemoState; result?: UndoMissionResult; error?: string } {
   const mission = state.missions.find((m) => m.id === missionId)
   if (!mission) return { nextState: state, error: 'Mission not found.' }
+
+  const attempt = (mission as DailyMission & { completion_attempt?: number }).completion_attempt ?? 1
+  if (
+    state.xpEvents.some(
+      (ev) =>
+        ev.event_type === 'mission_undo' &&
+        ev.reference_id === missionId &&
+        ev.completion_attempt === attempt
+    )
+  ) {
+    return { nextState: state, error: 'This mission has already been undone.' }
+  }
+
   if (mission.status !== 'completed') return { nextState: state, error: 'Mission is not completed.' }
-  if (!isMissionUndoAvailable(mission.completed_at)) {
+
+  const localToday = dateInTimeZone(new Date(nowIso), state.profile.timezone)
+  if (mission.mission_date !== localToday) {
+    return { nextState: state, error: 'Undo is only allowed on the same local calendar day.' }
+  }
+
+  const nowMs = Date.parse(nowIso)
+  if (!isMissionUndoAvailable(mission.completed_at, Number.isFinite(nowMs) ? nowMs : Date.now())) {
     return { nextState: state, error: 'Undo window expired.' }
   }
 
-  // Reverse mission XP (plus daily bonus if all missions were completed)
-  const allCompleted = state.missions.every((m) => m.status === 'completed')
-  const dailyBonusReversed = allCompleted ? 25 : 0
-  const xpReversed = Math.min(state.profile.total_xp, mission.xp_reward + dailyBonusReversed)
-  const newTotalXp = Math.max(0, state.profile.total_xp - xpReversed)
+  const attemptEvents = state.xpEvents.filter(
+    (ev) => ev.reference_id === missionId && ev.completion_attempt === attempt
+  )
+
+  const missionXpReversed = attemptEvents
+    .filter((ev) => ev.event_type === 'mission_complete' && !ev.bonus)
+    .reduce((s, ev) => s + ev.xp_amount, 0)
+  const dailyBonusReversed = attemptEvents
+    .filter((ev) => ev.event_type === 'mission_complete' && ev.bonus === 'all_missions_complete')
+    .reduce((s, ev) => s + ev.xp_amount, 0)
+
+  const achEvents = attemptEvents.filter((ev) => ev.event_type === 'achievement_unlock')
+  const achReversed = achEvents.reduce((s, ev) => s + ev.xp_amount, 0)
+  const reversedAchKeys = new Set(
+    achEvents.map((ev) => ev.achievement_key).filter((k): k is string => Boolean(k))
+  )
+
+  const streakBonusEvents = attemptEvents.filter(
+    (ev) =>
+      ev.event_type === 'streak_bonus_7' ||
+      ev.event_type === 'streak_bonus_30' ||
+      ev.event_type === 'streak_bonus_100'
+  )
+  const streakBonusReversed = streakBonusEvents.reduce((s, ev) => s + ev.xp_amount, 0)
+
+  const undoEvents: DemoXpEvent[] = []
+  if (missionXpReversed > 0) {
+    undoEvents.push({
+      id: makeId('demo-xp-undo'),
+      event_type: 'mission_undo',
+      xp_amount: -missionXpReversed,
+      reference_id: missionId,
+      completion_attempt: attempt,
+      bonus: null,
+      achievement_key: null,
+      created_at: nowIso,
+    })
+  }
+  if (dailyBonusReversed > 0) {
+    undoEvents.push({
+      id: makeId('demo-xp-undo'),
+      event_type: 'mission_undo',
+      xp_amount: -dailyBonusReversed,
+      reference_id: missionId,
+      completion_attempt: attempt,
+      bonus: 'all_missions_complete',
+      achievement_key: null,
+      created_at: nowIso,
+    })
+  }
+  for (const ae of achEvents) {
+    undoEvents.push({
+      id: makeId('demo-xp-undo'),
+      event_type: 'mission_undo',
+      xp_amount: -ae.xp_amount,
+      reference_id: missionId,
+      completion_attempt: attempt,
+      bonus: null,
+      achievement_key: ae.achievement_key ?? null,
+      created_at: nowIso,
+    })
+  }
+  for (const se of streakBonusEvents) {
+    undoEvents.push({
+      id: makeId('demo-xp-undo'),
+      event_type: 'mission_undo',
+      xp_amount: -se.xp_amount,
+      reference_id: missionId,
+      completion_attempt: attempt,
+      bonus: se.event_type,
+      achievement_key: null,
+      created_at: nowIso,
+    })
+  }
+
+  const totalReversed =
+    missionXpReversed + dailyBonusReversed + achReversed + streakBonusReversed
+  const newTotalXp = Math.max(0, state.profile.total_xp - totalReversed)
   const newLevel = computeLevel(newTotalXp)
   const levelTitle = computeLevelTitle(newLevel)
 
+  const restoredMissions = state.missions.map((m) =>
+    m.id === missionId ? { ...m, status: 'pending' as const, completed_at: null } : m
+  )
+  const nextStreak = recalculateDemoStreak(
+    { ...state, missions: restoredMissions },
+    localToday
+  )
+
   const result: UndoMissionResult = {
     mission_status: 'pending',
-    xp_reversed: xpReversed,
-    mission_xp_reversed: mission.xp_reward,
+    xp_reversed: totalReversed,
+    mission_xp_reversed: missionXpReversed,
     daily_bonus_xp_reversed: dailyBonusReversed,
-    achievement_xp_reversed: 0,
-    streak_bonus_xp_reversed: 0,
+    achievement_xp_reversed: achReversed,
+    streak_bonus_xp_reversed: streakBonusReversed,
     new_total_xp: newTotalXp,
     new_level: newLevel,
     level_title: levelTitle,
-    streak_days: state.streak.current,
+    streak_days: nextStreak.current,
   }
 
   const applied = applyMissionUndo(
     {
       profile: state.profile,
-      streak: state.streak,
+      streak: nextStreak,
       missions: state.missions,
     },
     missionId,
@@ -172,25 +556,35 @@ export function demoUndoMission(
     nowIso
   )
 
-  return {
-    nextState: {
-      ...state,
-      profile: {
-        ...state.profile,
-        total_xp: applied.profile.total_xp,
-        current_level: applied.profile.current_level,
-        level_title: applied.profile.level_title,
-      },
-      streak: applied.streak,
-      missions: applied.missions,
+  const nextState: DemoState = {
+    ...state,
+    profile: {
+      ...state.profile,
+      total_xp: applied.profile.total_xp,
+      current_level: applied.profile.current_level,
+      level_title: applied.profile.level_title,
     },
-    result,
+    streak: nextStreak,
+    missions: applied.missions.map((m) =>
+      m.id === missionId ? { ...m, completion_attempt: attempt } : m
+    ),
+    xpEvents: [...state.xpEvents, ...undoEvents],
+    unlockedAchievements: state.unlockedAchievements.filter(
+      (ua) => !reversedAchKeys.has(ua.key)
+    ),
   }
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState, result }
 }
 
 export function demoReplaceMission(
   state: DemoState,
-  missionId: string
+  missionId: string,
+  nowIso = new Date().toISOString()
 ): { nextState: DemoState; result?: ReplaceMissionResult; error?: string } {
   const mission = state.missions.find((m) => m.id === missionId)
   if (!mission) return { nextState: state, error: 'Mission not found.' }
@@ -202,29 +596,99 @@ export function demoReplaceMission(
   }
 
   const activeBundles = buildDemoCatalogue(state.seedDate, state.subjectEnrollments)
-  const activeSubjectIds = new Set(activeBundles.map((b) => b.subject.id))
-  const activePaperIds = new Set(activeBundles.flatMap((b) => b.subjectPapers.map((sp) => sp.id)))
-  const activeChapterIds = new Set(activeBundles.flatMap((b) => b.chapters.map((ch) => ch.id)))
+  const activeSubjectIds = new Set(
+    activeBundles
+      .filter(
+        (b) =>
+          !b.enrollment.is_archived &&
+          b.enrollment.study_route !== 'unconfirmed' &&
+          Boolean(b.enrollment.exam_date && b.enrollment.exam_date > mission.mission_date)
+      )
+      .map((b) => b.subject.id)
+  )
+  const activePaperIds = new Set(
+    activeBundles
+      .filter((b) => activeSubjectIds.has(b.subject.id))
+      .flatMap((b) => b.subjectPapers.map((sp) => sp.id))
+  )
+  const activeChapterIds = new Set(
+    activeBundles
+      .filter((b) => activeSubjectIds.has(b.subject.id))
+      .flatMap((b) =>
+        b.routeContext.chapters
+          .filter((ch) => {
+            if (!ch.isActive || !ch.stage) return false
+            if (ch.stage === 'as' || ch.stage === 'shared') return true
+            if (ch.stage === 'a2') {
+              return (
+                b.enrollment.current_stage === 'a2' ||
+                b.enrollment.current_stage === 'full'
+              )
+            }
+            return b.paperSelections.some(
+              (sel) =>
+                (sel.stage === 'as' ||
+                  (sel.stage === 'a2' &&
+                    (b.enrollment.current_stage === 'a2' ||
+                      b.enrollment.current_stage === 'full'))) &&
+                ((sel.subject_paper_id !== null && ch.paperIds.includes(sel.subject_paper_id)) ||
+                  sel.component_name === ch.component)
+            )
+          })
+          .map((ch) => ch.id)
+      )
+  )
+
+  const allToday = state.missions.filter((m) => m.mission_date === mission.mission_date)
+  const otherMissions = allToday.filter((m) => m.id !== mission.id && m.status !== 'skipped')
+  const otherMinutes = otherMissions.reduce((acc, m) => acc + m.estimated_minutes, 0)
+  const usedPairs = new Set(
+    allToday.map((m) => `${m.type}:${m.target_entity_id ?? ''}`)
+  )
+  const activeTargets = new Set(
+    otherMissions.map((m) => m.target_entity_id).filter((id): id is string => Boolean(id))
+  )
 
   const replacementIdx = state.replacementPool.findIndex((candidate) => {
+    if (candidate.status === 'skipped') return false
+    if (usedPairs.has(`${candidate.type}:${candidate.target_entity_id ?? ''}`)) return false
+    if (candidate.target_entity_id && activeTargets.has(candidate.target_entity_id)) return false
+    if (otherMinutes + candidate.estimated_minutes > 120) return false
+    if (
+      candidate.type === 'attempt_paper' &&
+      otherMissions.some((m) => m.type === 'attempt_paper')
+    ) {
+      return false
+    }
+    if (otherMissions.filter((m) => m.type === candidate.type).length >= 2) return false
     if (candidate.target_entity_type === 'subject' && candidate.target_entity_id) {
       return activeSubjectIds.has(candidate.target_entity_id)
     }
-    if (candidate.subject_paper_id) return activePaperIds.has(candidate.subject_paper_id)
+    if (candidate.subject_paper_id && !activePaperIds.has(candidate.subject_paper_id)) return false
     if (candidate.target_entity_type === 'chapter' && candidate.target_entity_id) {
       return activeChapterIds.has(candidate.target_entity_id)
     }
     return true
   })
-  if (replacementIdx === -1) {
-    return { nextState: state, error: 'No more replacement missions for your active subjects.' }
-  }
-  const nextReplacement = state.replacementPool[replacementIdx]
-  const restPool = state.replacementPool.filter((_, idx) => idx !== replacementIdx)
 
-  const recycledOld: DailyMission = {
+  let nextReplacement: DailyMission | null = null
+  let restPool = state.replacementPool
+  if (replacementIdx !== -1) {
+    nextReplacement = state.replacementPool[replacementIdx]
+    restPool = state.replacementPool.filter((_, idx) => idx !== replacementIdx)
+  } else {
+    nextReplacement = selectDemoReplacementMission(state, mission, makeId, nowIso)
+  }
+
+  if (!nextReplacement) {
+    return { nextState: state, error: 'No suitable replacement available for your active subjects.' }
+  }
+
+  const skippedOld: DailyMission = {
     ...mission,
-    status: 'pending',
+    status: 'skipped',
+    skipped_at: nowIso,
+    skip_reason: 'replaced',
     completed_at: null,
   }
 
@@ -251,14 +715,73 @@ export function demoReplaceMission(
     result
   )
 
+  let nextState: DemoState = {
+    ...state,
+    missions: [...applied.missions, skippedOld],
+    replacementPool: restPool,
+  }
+  let check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    if (check.error.includes('storage limit')) {
+      // At the exact MAX_SAVED_STATE_BYTES boundary, fall back to size-preserving pool swap
+      nextState = {
+        ...state,
+        missions: applied.missions,
+        replacementPool: [
+          ...restPool,
+          {
+            ...mission,
+            status: 'pending',
+            completed_at: null,
+          },
+        ],
+      }
+      check = validateDemoStateForPersistence(nextState)
+    }
+    if (!check.ok) {
+      return { nextState: state, error: check.error }
+    }
+  }
+
   return {
-    nextState: {
-      ...state,
-      missions: applied.missions,
-      replacementPool: [...restPool, recycledOld],
-    },
+    nextState,
     result,
   }
+}
+
+export function demoRolloverDailyMissions(
+  state: DemoState,
+  localToday: string,
+  nowIso = new Date().toISOString()
+): DemoState {
+  const hasTodayMissions = state.missions.some((m) => m.mission_date === localToday)
+  if (hasTodayMissions) return state
+
+  const generated = generateDemoDailyMissionsForDate(state, localToday, makeId, nowIso, 3)
+  if (generated.length === 0) return state
+
+  const yesterdayMs = Date.parse(`${localToday}T00:00:00Z`) - 86_400_000
+  const localYesterday = Number.isFinite(yesterdayMs)
+    ? new Date(yesterdayMs).toISOString().slice(0, 10)
+    : null
+  const streakKept =
+    state.streak.last_date === localToday ||
+    (localYesterday !== null && state.streak.last_date === localYesterday)
+
+  const nextState: DemoState = {
+    ...state,
+    missions: [
+      ...generated,
+      ...state.missions.filter((m) => m.mission_date === localToday || m.status === 'completed'),
+    ],
+    streak: {
+      ...state.streak,
+      current: streakKept ? state.streak.current : 0,
+      active_today: false,
+    },
+  }
+  const check = validateDemoStateForPersistence(nextState)
+  return check.ok ? nextState : state
 }
 
 export function demoUpdateChapterNotes(
@@ -271,16 +794,75 @@ export function demoUpdateChapterNotes(
     notes_status: 'none' as const,
     confidence: null,
     updated_at: nowIso,
+    last_reviewed_at: null,
+    revision_count: 0,
   }
+
+  const localToday = dateInTimeZone(new Date(nowIso), state.profile.timezone)
+  const newEvents: DemoXpEvent[] = []
+  let nextStreak = state.streak
+  let nextRevisionCount = existing.revision_count ?? 0
+  // updateChapterStatus (`lib/actions/chapters.ts:27`) writes last_reviewed_at on every save.
+  const nextLastReviewedAt = nowIso
+  let xpDelta = 0
+
+  if (notesStatus === 'complete' && existing.notes_status !== 'complete') {
+    xpDelta = 50
+    nextRevisionCount += 1
+    newEvents.push({
+      id: makeId('demo-xp'),
+      event_type: 'notes_complete',
+      xp_amount: 50,
+      reference_id: chapterId,
+      completion_attempt: null,
+      bonus: null,
+      achievement_key: null,
+      created_at: nowIso,
+    })
+    const streakRes = updateDemoStreak(state.streak, localToday, null, null, nowIso)
+    nextStreak = streakRes.nextStreak
+    if (streakRes.milestoneEvent) {
+      xpDelta += streakRes.milestoneEvent.xp_amount
+      newEvents.push(streakRes.milestoneEvent)
+    }
+  } else if (notesStatus === 'in_progress' && existing.notes_status === 'none') {
+    xpDelta = 10
+    newEvents.push({
+      id: makeId('demo-xp'),
+      event_type: 'notes_in_progress',
+      xp_amount: 10,
+      reference_id: chapterId,
+      completion_attempt: null,
+      bonus: null,
+      achievement_key: null,
+      created_at: nowIso,
+    })
+  }
+
+  const nextTotalXp = state.profile.total_xp + xpDelta
+  const nextLevel = computeLevel(nextTotalXp)
 
   return {
     ...state,
+    profile:
+      xpDelta > 0
+        ? {
+            ...state.profile,
+            total_xp: nextTotalXp,
+            current_level: nextLevel,
+            level_title: computeLevelTitle(nextLevel),
+          }
+        : state.profile,
+    streak: nextStreak,
+    xpEvents: newEvents.length > 0 ? [...state.xpEvents, ...newEvents] : state.xpEvents,
     chapterProgress: {
       ...state.chapterProgress,
       [chapterId]: {
         ...existing,
         notes_status: notesStatus,
         updated_at: nowIso,
+        last_reviewed_at: nextLastReviewedAt,
+        revision_count: nextRevisionCount,
       },
     },
   }
@@ -296,16 +878,48 @@ export function demoUpdateChapterConfidence(
     notes_status: 'none' as const,
     confidence: null,
     updated_at: nowIso,
+    last_reviewed_at: null,
+    revision_count: 0,
   }
+
+  const changedWithValue = confidence !== existing.confidence && confidence !== null
+  const xpDelta = changedWithValue ? 5 : 0
+  const nextTotalXp = state.profile.total_xp + xpDelta
+  const nextLevel = computeLevel(nextTotalXp)
 
   return {
     ...state,
+    profile:
+      xpDelta > 0
+        ? {
+            ...state.profile,
+            total_xp: nextTotalXp,
+            current_level: nextLevel,
+            level_title: computeLevelTitle(nextLevel),
+          }
+        : state.profile,
+    xpEvents: changedWithValue
+      ? [
+          ...state.xpEvents,
+          {
+            id: makeId('demo-xp'),
+            event_type: 'confidence_update',
+            xp_amount: 5,
+            reference_id: chapterId,
+            completion_attempt: null,
+            bonus: null,
+            achievement_key: null,
+            created_at: nowIso,
+          },
+        ]
+      : state.xpEvents,
     chapterProgress: {
       ...state.chapterProgress,
       [chapterId]: {
         ...existing,
         confidence,
         updated_at: nowIso,
+        last_reviewed_at: changedWithValue ? nowIso : existing.last_reviewed_at ?? null,
       },
     },
   }
@@ -480,7 +1094,21 @@ export function demoLogFullPaper(
       marks_available: q.marksAvailable,
     }))
 
-  const newXp = state.profile.total_xp + 25
+  const localToday = dateInTimeZone(new Date(nowIso), state.profile.timezone)
+  const paperEvent: DemoXpEvent = {
+    id: makeId('demo-xp'),
+    event_type: 'paper_attempt',
+    xp_amount: 75,
+    reference_id: paperId,
+    completion_attempt: null,
+    bonus: null,
+    achievement_key: null,
+    created_at: nowIso,
+  }
+  const streakRes = updateDemoStreak(state.streak, localToday, null, null, nowIso)
+  const addedEvents = streakRes.milestoneEvent ? [paperEvent, streakRes.milestoneEvent] : [paperEvent]
+  const newXp =
+    state.profile.total_xp + 75 + (streakRes.milestoneEvent ? streakRes.milestoneEvent.xp_amount : 0)
   const newLevel = computeLevel(newXp)
 
   const nextState: DemoState = {
@@ -491,6 +1119,8 @@ export function demoLogFullPaper(
       current_level: newLevel,
       level_title: computeLevelTitle(newLevel),
     },
+    streak: streakRes.nextStreak,
+    xpEvents: [...state.xpEvents, ...addedEvents],
     papers: [newPaper, ...state.papers],
     paperQuestions: [...state.paperQuestions, ...newQuestions],
   }
@@ -596,17 +1226,9 @@ export function demoLogQuestionPractice(
   }
 
   const normalized = withPracticeEligibility(rawSession, bundle.routeContext)
-  const newXp = state.profile.total_xp + 15
-  const newLevel = computeLevel(newXp)
 
   const nextState: DemoState = {
     ...state,
-    profile: {
-      ...state.profile,
-      total_xp: newXp,
-      current_level: newLevel,
-      level_title: computeLevelTitle(newLevel),
-    },
     practiceSessions: [normalized, ...state.practiceSessions],
   }
 
@@ -1363,5 +1985,50 @@ export function demoUpdatePaperQuestions(
     return { nextState: state, error: check.error }
   }
 
+  return { nextState }
+}
+
+export function demoTagPaperStage(
+  state: DemoState,
+  paperId: string,
+  stage: 'as' | 'a2'
+): { nextState: DemoState; error?: string } {
+  const existing = state.papers.find((p) => p.id === paperId)
+  if (!existing) {
+    return { nextState: state, error: 'Paper not found.' }
+  }
+  const nextState: DemoState = {
+    ...state,
+    papers: state.papers.map((p) => (p.id === paperId ? { ...p, stage } : p)),
+  }
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+  return { nextState }
+}
+
+export function demoUpdateTimezone(
+  state: DemoState,
+  timezone: string
+): { nextState: DemoState; error?: string } {
+  const trimmed = timezone.trim()
+  if (!trimmed || trimmed.length > 200) {
+    return { nextState: state, error: 'Invalid timezone.' }
+  }
+  if (state.profile.timezone === trimmed) {
+    return { nextState: state }
+  }
+  const nextState: DemoState = {
+    ...state,
+    profile: {
+      ...state.profile,
+      timezone: trimmed,
+    },
+  }
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
   return { nextState }
 }

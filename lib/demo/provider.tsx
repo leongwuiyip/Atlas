@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { dateInTimeZone } from '@/lib/date'
 import type { CompleteMissionResult } from '@/lib/actions/dashboard'
 import type { A2TransitionInput, PaperSelectionInput, StudyRoute, TargetGrade } from '@/types'
 import type { NotesStatus, ReplaceMissionResult, UndoMissionResult } from '@/types/database'
@@ -24,6 +25,8 @@ import {
   demoLogFullPaper,
   demoLogQuestionPractice,
   demoReplaceMission,
+  demoRolloverDailyMissions,
+  demoTagPaperStage,
   demoTransitionToA2,
   demoUndoMission,
   demoUpdateChapterConfidence,
@@ -33,6 +36,7 @@ import {
   demoUpdatePaperQuestions,
   demoUpdateQuestionPractice,
   demoUpdateTargetGrade,
+  demoUpdateTimezone,
   type DemoFullPaperInput,
 } from './reducer'
 import { createDemoSeedState } from './seed'
@@ -73,6 +77,7 @@ export interface DemoContextValue {
     input: Omit<A2TransitionInput, 'userSubjectId'>
   ) => { error?: string }
   updateExamDate: (subjectId: string, examDate: string | null) => { error?: string }
+  tagPaperStage: (paperId: string, stage: 'as' | 'a2') => { error?: string }
   deletePaper: (paperId: string) => { error?: string }
   deletePracticeSession: (sessionId: string) => { error?: string }
   resetDemo: () => void
@@ -99,9 +104,34 @@ export function DemoProvider({
 
   useEffect(() => {
     const loaded = loadDemoState()
-    stateRef.current = loaded.state
+    let initialState = loaded.state
+    try {
+      const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone
+      if (browserTz && browserTz !== initialState.profile.timezone) {
+        const tzOutcome = demoUpdateTimezone(initialState, browserTz)
+        if (!tzOutcome.error) {
+          initialState = tzOutcome.nextState
+          if (loaded.status === 'persisted') {
+            saveDemoState(initialState)
+          }
+        }
+      }
+      const localToday = dateInTimeZone(new Date(), initialState.profile.timezone)
+      if (!initialState.missions.some((m) => m.mission_date === localToday)) {
+        const rolled = demoRolloverDailyMissions(initialState, localToday)
+        if (rolled !== initialState) {
+          initialState = rolled
+          if (loaded.status === 'persisted') {
+            saveDemoState(initialState)
+          }
+        }
+      }
+    } catch {
+      // Ignore environments without Intl timezone support
+    }
+    stateRef.current = initialState
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setState(loaded.state)
+    setState(initialState)
     setStorageStatus(loaded.status)
     if (loaded.status === 'recovered_from_corrupt') {
       setStatusMessage('Saved demo session was invalid and has been reset to fresh sample data.')
@@ -307,6 +337,17 @@ export function DemoProvider({
     [state, commitState]
   )
 
+  const tagPaperStage = useCallback(
+    (paperId: string, stage: 'as' | 'a2') => {
+      const outcome = demoTagPaperStage(stateRef.current, paperId, stage)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [commitState]
+  )
+
   const deletePaper = useCallback(
     (paperId: string) => {
       const committed = commitState(demoDeletePaper(stateRef.current, paperId))
@@ -382,6 +423,7 @@ export function DemoProvider({
       configureSubjectRoute,
       transitionToA2,
       updateExamDate,
+      tagPaperStage,
       deletePaper,
       deletePracticeSession,
       resetDemo,
@@ -412,6 +454,7 @@ export function DemoProvider({
       configureSubjectRoute,
       transitionToA2,
       updateExamDate,
+      tagPaperStage,
       deletePaper,
       deletePracticeSession,
       resetDemo,
