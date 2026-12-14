@@ -13,7 +13,7 @@ export interface ReleaseInfo {
 export const CURRENT_RELEASE: ReleaseInfo = {
   version: '1.4.0',
   title: 'Target-Grade Marks Planner',
-  releaseDate: '2026-12-05',
+  releaseDate: '2026-12-14',
   changes: [
     'Paper-by-paper target marks derived from verified official Cambridge threshold and weighting evidence.',
     'Exact-variant targets for known papers, alongside clearly disclosed Atlas variant estimates.',
