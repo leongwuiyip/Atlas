@@ -5,9 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.3.7] - 2026-12-10
-
-> Note: Intended release/merge date `2026-12-10` is subject to confirmation at the merge gate.
+## [1.3.7] - 2026-12-14
 
 ### Added
 - **Study-Route, Stage & Paper-Combination Switching (Demo)**: `/demo/subjects/[subjectId]` reuses `RouteSetupSheet`, `PaperSelectionPanel`, and `A2TransitionModal` in explicit fail-closed demo mode so visitors can switch among supported routes (`as_only`, `staged`, `full_level`), unlock A2 with validated AS stage-result persistence (`AS Result Context`, without computing official Cambridge thresholds locally), and select valid paper combinations. Chapter accessibility, paper logging options, readiness estimates, `withPracticeEligibility`, and current-route chapter accuracy (`Chapter & Topic Accuracy (Current Route)`) update coherently, while off-route practice and papers remain preserved as history and regain eligibility if switched back.

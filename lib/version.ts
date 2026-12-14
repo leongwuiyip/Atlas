@@ -13,7 +13,7 @@ export interface ReleaseInfo {
 export const CURRENT_RELEASE: ReleaseInfo = {
   version: '1.3.7',
   title: 'Study Routes, Subject Setup & Paper Editing in Demo',
-  releaseDate: '2026-12-10',
+  releaseDate: '2026-12-14',
   changes: [
     'Demo subjects now support switching study routes (AS Only, Staged, Full Level), unlocking A2, and selecting valid paper combinations using the shared setup controls.',
     'Visitors can add supported sample subjects, archive or restore subjects while preserving history, and set, change, or clear sample exam dates.',
