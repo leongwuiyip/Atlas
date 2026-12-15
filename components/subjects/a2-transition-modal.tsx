@@ -20,6 +20,7 @@ import {
 import type {
   EligibleCarryForwardSitting,
   Subject,
+  SubjectStageResult,
   UserSubject,
   ResultType,
   PaperSession,
@@ -38,6 +39,7 @@ interface Props {
   }>
   eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
   eligibleCarryForwardSittingsByRoute?: Readonly<Record<string, readonly EligibleCarryForwardSitting[]>>
+  onTransitioned?: (enrollment: UserSubject, provisionalResult?: SubjectStageResult) => void
 }
 
 export default function A2TransitionModal({
@@ -48,6 +50,7 @@ export default function A2TransitionModal({
   paperSelections = [],
   eligibleCarryForwardSittings = [],
   eligibleCarryForwardSittingsByRoute = {},
+  onTransitioned,
 }: Props) {
   const router = useRouter()
   const [mode, setMode] = useState<'select' | 'normal' | 'manual'>('select')
@@ -182,6 +185,28 @@ export default function A2TransitionModal({
       if (res.error) {
         setError(res.error)
       } else {
+        onTransitioned?.(
+          {
+            ...enrollment,
+            study_route: 'staged',
+            current_stage: 'a2',
+            a2_unlock_method: 'normal_transition',
+            a2_unlocked_at: enrollment.a2_unlocked_at,
+          },
+          {
+            id: `provisional-${enrollment.id}`,
+            user_subject_id: enrollment.id,
+            stage: 'as',
+            result_type: 'actual',
+            score_obtained: obtained,
+            score_maximum: maximum,
+            exam_series: examSeries,
+            exam_year: examYear,
+            carry_forward: carryForward,
+            created_at: '',
+            updated_at: '',
+          }
+        )
         invalidateSessionCache(enrollment.subject_id)
         router.refresh()
         onClose()
@@ -238,6 +263,30 @@ export default function A2TransitionModal({
       if (res.error) {
         setError(res.error)
       } else {
+        onTransitioned?.(
+          {
+            ...enrollment,
+            study_route: 'staged',
+            current_stage: 'a2',
+            a2_unlock_method: 'manual',
+            a2_unlocked_at: enrollment.a2_unlocked_at,
+          },
+          withResult && obtained !== undefined && maximum !== undefined
+            ? {
+                id: `provisional-${enrollment.id}`,
+                user_subject_id: enrollment.id,
+                stage: 'as',
+                result_type: resultType,
+                score_obtained: obtained,
+                score_maximum: maximum,
+                exam_series: examSeries,
+                exam_year: examYear,
+                carry_forward: resultType === 'actual' ? carryForward : false,
+                created_at: '',
+                updated_at: '',
+              }
+            : undefined
+        )
         invalidateSessionCache(enrollment.subject_id)
         router.refresh()
         onClose()

@@ -28,7 +28,7 @@ interface Props {
   eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
   eligibleCarryForwardSittingsByRoute?: Readonly<Record<string, readonly EligibleCarryForwardSitting[]>>
   plannerResult?: PlannerResult | null
-  onEnrollmentReconciled?: (enrollment: UserSubject) => void
+  onEnrollmentReconciled?: (enrollment: UserSubject, nextStageResults?: SubjectStageResult[]) => void
   onStageResultsReconciled?: (stageResults: SubjectStageResult[]) => void
 }
 
@@ -630,6 +630,17 @@ export default function StageReadinessPanel({
           paperSelections={paperSelections}
           eligibleCarryForwardSittings={eligibleCarryForwardSittings}
           eligibleCarryForwardSittingsByRoute={eligibleCarryForwardSittingsByRoute}
+          onTransitioned={(nextEnrollment, provisionalResult) => {
+            setSyncedEnrollment(nextEnrollment)
+            if (provisionalResult) {
+              const nextResults = [...syncedStageResults, provisionalResult]
+              setSyncedStageResults(nextResults)
+              onEnrollmentReconciled?.(nextEnrollment, nextResults)
+            } else {
+              onEnrollmentReconciled?.(nextEnrollment)
+            }
+            setPendingProjectionRefresh(true)
+          }}
         />
       )}
 
