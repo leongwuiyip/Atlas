@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.4.0] - 2026-12-14 (Intended Release Date; Pending Production Gates)
+## [1.4.0] - 2026-12-27 (Intended Release Date; Pending Production Gates)
 
 ### Added
 - **Target-Grade Marks Planner**:
@@ -49,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Verification Evidence
 - **Database Test Suites**: `milestone_5_planner_preflight.test.sql` (65/65), `milestone_5_catalogue_and_smoke.test.sql` (83/83), and `milestone_5_zone5_staged_evidence.test.sql` (15/15, verifying Migration 039 activation, 20 bridge links, June/November 2025 carried sittings, conflict rejection, and all 8 staged routes) executed cleanly against disposable fresh PostgreSQL (`163/163` `ok`, `0` `not ok` lines).
 - **Offline Source-to-Seed Reconciliation**: `npm run reconcile:m5 -- --check --pdf-dir <local-pdf-dir>` verified all 2,674 rows across all 11 tables and 5 subjects (`manifestSha256 = e4b867f08544eb44f098ca123d08fd673963362d1e262760c3eea0005b1b1ecc`, `0` issues).
-- **Application Test Suite**: 973 tests passing, 7 intentional skips across 71 test files (`npm test`), including focused shared-stage, A2 remediation, and full-paper logger/accessibility suites.
+- **Application Test Suite**: 979 tests passing, 7 intentional skips across 71 test files (`npm test`), including 286 passing focused planner/A2 tests.
 - **Code Hygiene**:
   - TypeScript type check passed cleanly with zero errors (`npx tsc --noEmit`).
   - ESLint passed cleanly with zero errors or warnings (`npm run lint`).
@@ -66,10 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A verified off-site logical backup is strictly required prior to any hosted database mutation (note: logical backups cover public-data scope only, do not include Storage objects, carry no PITR guarantee, and have not undergone a restore test).
 
 ### Operational Limitations and Boundaries
-- **Test/Preview (`eiyrzzcmljhrucazgxpm`) preparation and Draft PR #41 remediation are complete through `779c8ab081b4d5f38d8a07e73d2494d62a451097` (local release-metadata/doc sync commits pending push); Production (`uvprmojmscndtwgkvjbi`) remains untouched (`033`), and v1.4.0 is not yet released, merged, tagged, or Production-verified.**
+- **Test/Preview (`eiyrzzcmljhrucazgxpm`) preparation and authenticated functional Preview smoke verification are complete for functional baseline `127c272cccc0a57febdb822a34ba93077b0c1193` (Deployment `8707039765`, `https://atlas-a3h4slp5x-atlas-726e.vercel.app`); Production (`uvprmojmscndtwgkvjbi`) remains untouched (`033`), and v1.4.0 is not yet released, merged, tagged, or Production-verified.**
   - Test/Preview holds Migrations `034–041` with Migration `041` applied once, postflight ledger containing `041` once, dry-run reporting zero pending migrations, and checksum-verified protected logical backups taken before mutation (public-data scope, no Storage objects, no PITR guarantee, no restore test).
-  - Historical Preview smoke verification passed on earlier candidate `5bdc6dfa09088eb5f81d44898301e9d8b1b80dae` (manual AS result save/edit, fixed published Score Maximum `125`, Zone 5 Variant `35`/`65` create/edit, staged planner calculation `110 + 62.0 + 41.7 = 213.7`, UI-only teardown, `0` console errors, `0` HTTP `4xx`/`5xx` responses).
-  - Subsequent remediation commits on `codex/milestone-5-target-grade-planner` / Draft PR #41: `5062be1e5ecd0e78cad7cecaa1bb17fe545a3470`, `d2ad8d4f21e40bcdb4d31690bf12205e4ea5f6e4`, `5d260044b2d3a39d11c850edafc8fee7490ed064`, and `779c8ab081b4d5f38d8a07e73d2494d62a451097` (Vercel Preview `34nw41xKv96vdDrRwTQHQ1v1rgCb` built cleanly; shared-stage synchronization and UX fixes verified by local Vitest integration suites).
+  - Historical Preview smoke verification passed on earlier candidate `5bdc6dfa09088eb5f81d44898301e9d8b1b80dae`, followed by remediation commits `5062be1e5ecd0e78cad7cecaa1bb17fe545a3470`, `d2ad8d4f21e40bcdb4d31690bf12205e4ea5f6e4`, `5d260044b2d3a39d11c850edafc8fee7490ed064`, `779c8ab081b4d5f38d8a07e73d2494d62a451097` (historical Preview deployment `34nw41xKv96vdDrRwTQHQ1v1rgCb`), `6212a8e01dfb1a9ce9977e02c8faab1de77ac332`, `a8835eefedb9f225eab6ca31d0278ced0d450264`, and functional baseline `127c272cccc0a57febdb822a34ba93077b0c1193`.
+  - Authenticated functional Preview smoke baseline `127c272cccc0a57febdb822a34ba93077b0c1193` (Deployment `8707039765`, tested on branch alias resolving to `8707039765`) passed: immediate planner reconciliation for early unlock, save (`90/125`), edit (`95/125`), delete, and exit with zero stale AS/A2 split state; official `Score Maximum` locking; resolved variants `35` and `45` excluding unrelated variants; recency-weighted baselines `64.0 / 75` and `42.7 / 50`; recorded AS contribution `90` included once; Estimated Combined Mark `196.7 / 250`; A* marks still needed `29.3`; Rolling Predicted Grade `B`; `0` console errors and `0` HTTP `4xx`/`5xx` responses; and UI teardown restoring Staged AS, no result, 8 baseline attempts, `0` temporary attempts, and original paper selections.
+  - Release-notification attribution & post-baseline descendants: footer `v1.4.0` was observed live on Deployment `8707039765`, while the What's New dialog was not redisplayed because branch-origin local storage already contained its dismissal (automated release-notification tests passed). Later release-metadata-only descendants do not alter planner or database behaviour, but before merge require a successful Vercel Preview deployment, live footer `v1.4.0` check, fresh-profile What's New dialog and dismissal check, and verification that the final PR #41 head descends from `127c272cccc0a57febdb822a34ba93077b0c1193` and contains only audited release-metadata descendants.
 - June 2026 remains the only reviewed threshold dataset; automatic future-threshold updates and detection email alerts remain deferred (`v1.5.0`).
 - Production readiness, Production logical backup, dry-run and Migration `034–041` application, PR #41 merge, Production deployment/smoke, `v1.4.0` tag creation, GitHub Release publication, and post-release cleanup remain pending explicit separate authorizations.
 
