@@ -18,6 +18,7 @@ import {
   matchSavedCombination,
 } from './paper-selection-panel'
 import type {
+  A2TransitionInput,
   EligibleCarryForwardSitting,
   Subject,
   SubjectStageResult,
@@ -40,6 +41,10 @@ interface Props {
   eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
   eligibleCarryForwardSittingsByRoute?: Readonly<Record<string, readonly EligibleCarryForwardSitting[]>>
   onTransitioned?: (enrollment: UserSubject, provisionalResult?: SubjectStageResult) => void
+  demoMode?: boolean
+  onSubmitDemo?: (
+    input: Omit<A2TransitionInput, 'userSubjectId'>
+  ) => Promise<{ success?: boolean; error?: string }> | { success?: boolean; error?: string }
 }
 
 export default function A2TransitionModal({
@@ -51,6 +56,8 @@ export default function A2TransitionModal({
   eligibleCarryForwardSittings = [],
   eligibleCarryForwardSittingsByRoute = {},
   onTransitioned,
+  demoMode = false,
+  onSubmitDemo,
 }: Props) {
   const router = useRouter()
   const [mode, setMode] = useState<'select' | 'normal' | 'manual'>('select')
@@ -169,47 +176,64 @@ export default function A2TransitionModal({
       return
     }
 
-    startTransition(async () => {
-      const res = await transitionToA2({
-        userSubjectId: enrollment.id,
-        unlockMethod: 'normal_transition',
-        resultType: 'actual',
-        scoreObtained: obtained,
-        scoreMaximum: maximum,
-        examSeries,
-        examYear,
-        carryForward,
-        paperSelections: resolvedPapers,
-      })
+    if (demoMode && !onSubmitDemo) {
+      setError('Demo A2 transition handler is unavailable.')
+      return
+    }
 
-      if (res.error) {
-        setError(res.error)
-      } else {
-        onTransitioned?.(
-          {
-            ...enrollment,
-            study_route: 'staged',
-            current_stage: 'a2',
-            a2_unlock_method: 'normal_transition',
-            a2_unlocked_at: enrollment.a2_unlocked_at,
-          },
-          {
-            id: `provisional-${enrollment.id}`,
-            user_subject_id: enrollment.id,
-            stage: 'as',
-            result_type: 'actual',
-            score_obtained: obtained,
-            score_maximum: maximum,
-            exam_series: examSeries,
-            exam_year: examYear,
-            carry_forward: carryForward,
-            created_at: '',
-            updated_at: '',
+    const payload: Omit<A2TransitionInput, 'userSubjectId'> = {
+      unlockMethod: 'normal_transition',
+      resultType: 'actual',
+      scoreObtained: obtained,
+      scoreMaximum: maximum,
+      examSeries,
+      examYear,
+      carryForward,
+      paperSelections: resolvedPapers,
+    }
+
+    startTransition(async () => {
+      try {
+        const res = demoMode
+          ? await onSubmitDemo!(payload)
+          : await transitionToA2({
+              userSubjectId: enrollment.id,
+              ...payload,
+            })
+
+        if (res.error) {
+          setError(res.error)
+        } else {
+          onTransitioned?.(
+            {
+              ...enrollment,
+              study_route: 'staged',
+              current_stage: 'a2',
+              a2_unlock_method: 'normal_transition',
+              a2_unlocked_at: enrollment.a2_unlocked_at,
+            },
+            {
+              id: `provisional-${enrollment.id}`,
+              user_subject_id: enrollment.id,
+              stage: 'as',
+              result_type: 'actual',
+              score_obtained: obtained,
+              score_maximum: maximum,
+              exam_series: examSeries,
+              exam_year: examYear,
+              carry_forward: carryForward,
+              created_at: '',
+              updated_at: '',
+            }
+          )
+          if (!demoMode) {
+            invalidateSessionCache(enrollment.subject_id)
+            router.refresh()
           }
-        )
-        invalidateSessionCache(enrollment.subject_id)
-        router.refresh()
-        onClose()
+          onClose()
+        }
+      } catch {
+        setError('Unable to unlock A2 in demo mode right now.')
       }
     })
   }
@@ -247,49 +271,66 @@ export default function A2TransitionModal({
       return
     }
 
-    startTransition(async () => {
-      const res = await transitionToA2({
-        userSubjectId: enrollment.id,
-        unlockMethod: 'manual',
-        resultType: withResult ? resultType : undefined,
-        scoreObtained: withResult ? obtained : undefined,
-        scoreMaximum: withResult ? maximum : undefined,
-        examSeries: withResult ? examSeries : undefined,
-        examYear: withResult ? examYear : undefined,
-        carryForward: withResult && resultType === 'actual' ? carryForward : false,
-        paperSelections: resolvedPapers,
-      })
+    if (demoMode && !onSubmitDemo) {
+      setError('Demo A2 transition handler is unavailable.')
+      return
+    }
 
-      if (res.error) {
-        setError(res.error)
-      } else {
-        onTransitioned?.(
-          {
-            ...enrollment,
-            study_route: 'staged',
-            current_stage: 'a2',
-            a2_unlock_method: 'manual',
-            a2_unlocked_at: enrollment.a2_unlocked_at,
-          },
-          withResult && obtained !== undefined && maximum !== undefined
-            ? {
-                id: `provisional-${enrollment.id}`,
-                user_subject_id: enrollment.id,
-                stage: 'as',
-                result_type: resultType,
-                score_obtained: obtained,
-                score_maximum: maximum,
-                exam_series: examSeries,
-                exam_year: examYear,
-                carry_forward: resultType === 'actual' ? carryForward : false,
-                created_at: '',
-                updated_at: '',
-              }
-            : undefined
-        )
-        invalidateSessionCache(enrollment.subject_id)
-        router.refresh()
-        onClose()
+    const payload: Omit<A2TransitionInput, 'userSubjectId'> = {
+      unlockMethod: 'manual',
+      resultType: withResult ? resultType : undefined,
+      scoreObtained: withResult ? obtained : undefined,
+      scoreMaximum: withResult ? maximum : undefined,
+      examSeries: withResult ? examSeries : undefined,
+      examYear: withResult ? examYear : undefined,
+      carryForward: withResult && resultType === 'actual' ? carryForward : false,
+      paperSelections: resolvedPapers,
+    }
+
+    startTransition(async () => {
+      try {
+        const res = demoMode
+          ? await onSubmitDemo!(payload)
+          : await transitionToA2({
+              userSubjectId: enrollment.id,
+              ...payload,
+            })
+
+        if (res.error) {
+          setError(res.error)
+        } else {
+          onTransitioned?.(
+            {
+              ...enrollment,
+              study_route: 'staged',
+              current_stage: 'a2',
+              a2_unlock_method: 'manual',
+              a2_unlocked_at: enrollment.a2_unlocked_at,
+            },
+            withResult && obtained !== undefined && maximum !== undefined
+              ? {
+                  id: `provisional-${enrollment.id}`,
+                  user_subject_id: enrollment.id,
+                  stage: 'as',
+                  result_type: resultType,
+                  score_obtained: obtained,
+                  score_maximum: maximum,
+                  exam_series: examSeries,
+                  exam_year: examYear,
+                  carry_forward: resultType === 'actual' ? carryForward : false,
+                  created_at: '',
+                  updated_at: '',
+                }
+              : undefined
+          )
+          if (!demoMode) {
+            invalidateSessionCache(enrollment.subject_id)
+            router.refresh()
+          }
+          onClose()
+        }
+      } catch {
+        setError('Unable to unlock A2 in demo mode right now.')
       }
     })
   }
@@ -411,7 +452,7 @@ export default function A2TransitionModal({
         Carry forward this AS result to final A Level grade
       </label>
 
-      {carryForward && !matchingSitting && (
+      {!demoMode && carryForward && !matchingSitting && (
         <div
           id="transition-cf-unavailable-hint"
           style={{
@@ -615,10 +656,10 @@ export default function A2TransitionModal({
                   disabled={
                     isPending ||
                     (isAsOnly && isElective && !selectedComboId) ||
-                    (carryForward && !matchingSitting)
+                    (!demoMode && carryForward && !matchingSitting)
                   }
                   aria-describedby={
-                    carryForward && !matchingSitting
+                    !demoMode && carryForward && !matchingSitting
                       ? 'transition-cf-unavailable-hint'
                       : undefined
                   }
@@ -785,10 +826,10 @@ export default function A2TransitionModal({
                   disabled={
                     isPending ||
                     (isAsOnly && isElective && !selectedComboId) ||
-                    (includeResultInManual && carryForward && !matchingSitting)
+                    (includeResultInManual && !demoMode && carryForward && !matchingSitting)
                   }
                   aria-describedby={
-                    includeResultInManual && carryForward && !matchingSitting
+                    includeResultInManual && !demoMode && carryForward && !matchingSitting
                       ? 'transition-cf-unavailable-hint'
                       : undefined
                   }

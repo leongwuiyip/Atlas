@@ -33,6 +33,8 @@ Business logic is implemented as PostgreSQL functions (`complete_mission`, `awar
 ## Future Expansion
 Stubs for future features are included, such as: `friendships`, `pvp_challenges`, `study_pets`, `ai_coach_conversations`, `user_currencies`, and `shop_items`.
 
+> **Recruiter Demo Boundary (`v1.3.5`–`v1.3.7`)**: The `/demo` extension requires zero database migrations and never reads or mutates hosted PostgreSQL tables. Its 5-subject syllabus catalogue (`lib/demo/catalogue.generated.ts`) is generated offline from `20260704000011_seed_subjects.sql` and `20260826000024_mvp_syllabus_content.sql`, and all demo records live exclusively in browser-local `sessionStorage` (schema version 6).
+
 ## AS/A2 Data Foundation — Applied and Verified (Migration 020)
 
 The following changes were applied and verified in `20260824000020_as_a2_foundation.sql`. All 23 rollback-only database tests passed. All changes are additive.

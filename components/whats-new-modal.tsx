@@ -9,11 +9,19 @@ import {
 } from '@/lib/release-state'
 import { Dialog } from '@/components/ui/dialog'
 
-export default function WhatsNewModal() {
+export default function WhatsNewModal({
+  controlledOpen,
+  onControlledClose,
+}: {
+  controlledOpen?: boolean
+  onControlledClose?: () => void
+} = {}) {
   const [isOpen, setIsOpen] = useState(false)
   const confirmButtonRef = useRef<HTMLButtonElement>(null)
+  const isControlled = controlledOpen !== undefined
 
   useEffect(() => {
+    if (isControlled) return
     // Check safe storage on client after hydration
     const timer = setTimeout(() => {
       if (isReleaseNotificationPending()) {
@@ -21,16 +29,20 @@ export default function WhatsNewModal() {
       }
     }, 0)
     return () => clearTimeout(timer)
-  }, [])
+  }, [isControlled])
 
   const handleDismiss = useCallback(() => {
     dismissReleaseNotification(CURRENT_RELEASE.version)
-    setIsOpen(false)
-  }, [])
+    if (isControlled) {
+      onControlledClose?.()
+    } else {
+      setIsOpen(false)
+    }
+  }, [isControlled, onControlledClose])
 
   return (
     <Dialog
-      isOpen={isOpen}
+      isOpen={isControlled ? Boolean(controlledOpen) : isOpen}
       onClose={handleDismiss}
       titleId="whats-new-title"
       descriptionId="whats-new-desc"

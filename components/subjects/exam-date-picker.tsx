@@ -11,6 +11,8 @@ interface Props {
   currentDate: string | null
   countdownLabel: string | null
   countdownColor: string
+  demoMode?: boolean
+  onSelectDate?: (examDate: string | null) => Promise<{ error?: string }> | { error?: string }
 }
 
 function formatDate(value: string | null): string {
@@ -29,6 +31,8 @@ export default function ExamDatePicker({
   currentDate,
   countdownLabel,
   countdownColor,
+  demoMode = false,
+  onSelectDate,
 }: Props) {
   const router = useRouter()
   const [savedDate, setSavedDate] = useState(currentDate)
@@ -132,19 +136,56 @@ export default function ExamDatePicker({
 
   const save = () => {
     if (isPending || !date || date === savedDate) return
+    if (demoMode && !onSelectDate) {
+      setError('Demo exam-date handler is unavailable.')
+      return
+    }
 
     setError(null)
     startTransition(async () => {
-      const result = await updateExamDate(subjectId, date)
-      if (result.error) {
-        setError(result.error)
-        return
-      }
+      try {
+        const result = demoMode
+          ? await onSelectDate!(date)
+          : await updateExamDate(subjectId, date)
+        if (result.error) {
+          setError(result.error)
+          return
+        }
 
-      setSavedDate(date)
-      setOpen(false)
-      triggerRef.current?.focus()
-      router.refresh()
+        setSavedDate(date)
+        setOpen(false)
+        triggerRef.current?.focus()
+        if (!demoMode) {
+          router.refresh()
+        }
+      } catch {
+        setError('Unable to update exam date right now.')
+      }
+    })
+  }
+
+  const clear = () => {
+    if (!demoMode || isPending) return
+    if (!onSelectDate) {
+      setError('Demo exam-date handler is unavailable.')
+      return
+    }
+
+    setError(null)
+    startTransition(async () => {
+      try {
+        const result = await onSelectDate(null)
+        if (result.error) {
+          setError(result.error)
+          return
+        }
+        setSavedDate(null)
+        setDate('')
+        setOpen(false)
+        triggerRef.current?.focus()
+      } catch {
+        setError('Unable to clear demo exam date right now.')
+      }
     })
   }
 
@@ -294,7 +335,19 @@ export default function ExamDatePicker({
                 </p>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+                {demoMode && savedDate && (
+                  <button
+                    type="button"
+                    onClick={clear}
+                    disabled={isPending}
+                    aria-label="Clear exam date"
+                    className="btn btn-ghost touch-target-btn"
+                    style={{ height: 44, minHeight: 44, padding: '0 12px', fontSize: '0.8125rem', color: 'var(--text-muted)', marginRight: 'auto' }}
+                  >
+                    Clear
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => close(true)}

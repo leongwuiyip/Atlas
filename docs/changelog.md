@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.4.0] - 2026-12-28 (Intended Release Date; Pending Production Gates)
+## [1.4.0] - 2026-12-28 (Historical Intended Release Date; Production DB Migrated, App Merge/Deployment Pending)
 
 ### Added
 - **Target-Grade Marks Planner**:
@@ -72,7 +72,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Authenticated functional Preview smoke baseline `127c272cccc0a57febdb822a34ba93077b0c1193` (Deployment `8707039765`, tested on branch alias resolving to `8707039765`) passed: immediate planner reconciliation for early unlock, save (`90/125`), edit (`95/125`), delete, and exit with zero stale AS/A2 split state; official `Score Maximum` locking; resolved variants `35` and `45` excluding unrelated variants; recency-weighted baselines `64.0 / 75` and `42.7 / 50`; recorded AS contribution `90` included once; Estimated Combined Mark `196.7 / 250`; A* marks still needed `29.3`; Rolling Predicted Grade `B`; `0` console errors and `0` HTTP `4xx`/`5xx` responses; and UI teardown restoring Staged AS, no result, 8 baseline attempts, `0` temporary attempts, and original paper selections.
   - Release-notification attribution & post-baseline descendants: footer `v1.4.0` was observed live on Deployment `8707039765`, while the What's New dialog was not redisplayed because branch-origin local storage already contained its dismissal (automated release-notification tests passed). Later release-metadata-only descendants do not alter planner or database behaviour, but before merge require a successful Vercel Preview deployment, live footer `v1.4.0` check, fresh-profile What's New dialog and dismissal check, and verification that the final PR #41 head descends from `127c272cccc0a57febdb822a34ba93077b0c1193` and contains only audited release-metadata descendants.
 - June 2026 remains the only reviewed threshold dataset; automatic future-threshold updates and detection email alerts remain deferred (`v1.5.0`).
-- Production readiness, Production logical backup, dry-run and Migration `034–041` application, PR #41 merge, Production deployment/smoke, `v1.4.0` tag creation, GitHub Release publication, and post-release cleanup remain pending explicit separate authorizations.
+- Production database (`uvprmojmscndtwgkvjbi`) has Migrations `034–041` applied (`0` pending, `2,691` physical catalogue rows, `20` confirmed Zone 5 mappings and bridge links across `8` routes, local + user-verified iCloud backup preserved); PR #41 application merge, Production deployment/smoke, `v1.4.0` tag creation, and GitHub Release publication remain pending.
+
+## [1.3.7] - 2026-12-14
+
+### Added
+- **Complete Verified MVP Syllabus Catalogue (144 Chapters)**: Generated `lib/demo/catalogue.generated.ts` (`scripts/generate-demo-catalogue.mjs`) directly from `20260704000011_seed_subjects.sql` and `20260826000024_mvp_syllabus_content.sql`, covering all 5 supported MVP subjects (`9709` Mathematics: 38 chapters, `9231` Further Mathematics: 24, `9702` Physics: 25, `9701` Chemistry: 37, `9618` Computer Science: 20), all 24 papers, all 22 valid route combinations, `chapter_papers` linkages, and practical-paper eligibility rules.
+- **Study-Route, Stage & Paper-Combination Switching (Demo)**: `/demo/subjects/[subjectId]` reuses `RouteSetupSheet`, `PaperSelectionPanel`, and `A2TransitionModal` in explicit fail-closed demo mode so visitors can switch among supported routes (`as_only`, `staged`, `full_level`), unlock A2 with validated AS stage-result persistence (`AS Result Context`, without computing official Cambridge thresholds locally), and select valid paper combinations. Chapter accessibility, paper logging options, readiness estimates, `withPracticeEligibility`, and current-route chapter accuracy (`Chapter & Topic Accuracy (Current Route)`) update coherently, while off-route practice and papers remain preserved as history and regain eligibility if switched back.
+- **Add, Archive & Restore Sample Subjects**: `/demo/subjects` reuses `SubjectManager` in demo mode across all 5 supported MVP demo subjects, enforcing the 1–5 active-subject bounds, skipping pending missions for archived subjects (`subject_archived`) so they do not reappear on restore, and preserving completed missions, chapter progress, papers, practice, and XP.
+- **Browser-Local Mission Engine, Streaks, Achievements & Scoring**: `lib/demo/missions.ts`, `lib/demo/achievements.ts`, and `lib/demo/reducer.ts` mirror the implemented signed-in rules locally: 5 candidate types (`complete_notes`, `revisit_weak_topic`, `review_chapter`, `confidence_check`, `attempt_paper`), `priority` + `last_reviewed_at` + `revision_count` scoring, attempt-scoped XP accounting (`+25` all-missions bonus, `+150/+500/+2000` streak milestones, `+75` paper logging, `+50/+10` notes, `+5` confidence), `update_streak` / `recalculate_streak` progression, 20 achievement definitions (`speed_run`, `streak_7`, `night_owl`, `ace`, `perfect_score`, etc. — excluding Google Docs achievements `docs_connected`/`linked_notes`), and attempt-scoped 10-minute undo (reversing XP/unlocked achievements and recalculating streak while preserving `last_reviewed_at`). `DemoShell` exposes **What's new** (`WhatsNewModal`) and syncs browser timezone into demo profile state locally.
+- **Editable Sample Exam Dates, Full-Paper Editing, Stage Tagging & Paper Detail**: `/demo/subjects/[subjectId]` reuses `ExamDatePicker`; `/demo/logs` enables `PaperStageTagger` for tagging untagged papers, editing papers via `LogPaperModal`, and navigating via `PaperCard` to the shared `/demo/past-papers/[paperId]` detail view (`PaperDetailView`); `/demo/stats` synchronizes `?subject=` URL history.
+- **Saved-State Compatibility & Relationship Validation**: `parseDemoState` (`DEMO_SCHEMA_VERSION = 6`) validates XP event ledgers, achievement unlocks, chapter review timestamps/revision counts, subject priorities, and canonical chapter IDs, and performs a clean one-time reset for legacy `v1`–`v5` sessions rather than fabricating historical award ledgers.
+- **Shared Presentation Components & Demo Adapters**: Re-engineered `/demo`, `/demo/subjects`, `/demo/subjects/[subjectId]`, `/demo/logs`, `/demo/past-papers/[paperId]`, and `/demo/stats` to render the authenticated application's shared UI components (`NavLink`, `DashboardView`, `SubjectsView`, `SubjectCard`, `SubjectDetailView`, `StageReadinessPanel`, `ChapterGroups`, `ChapterRow`, `LogsWorkspace`, `PaperCard`, `PaperDetailView`, `StatsWorkspace`) backed by explicit fail-closed browser-local demo adapters.
+
+### Release status & verification
+- Merged to `main` via PR #44 (reviewed feature head `28c05bfc34cefb0431b8397cec65cb39e64d250d`, merge commit `6768059b3c5d01eb4c0c60e670a1faa4aa10784a`, 2026-12-14) and automatically deployed to Vercel Production (GitHub deployment `8531859578`, Vercel deployment `AP5MCrvpb3T4Wcq732yJc6Tmsq7d`, canonical demo `https://atlas-alpha-vert.vercel.app/demo`). Requires no database migrations or Production configuration changes. No Git tag or GitHub Release has been created for v1.3.7.
+- Pre-merge local verification on `28c05bf` (2026-12-14): 689 unit tests passed (6 intentional offline live-network skips), TypeScript, ESLint, Next.js production build, whitespace checks, and local headless Chrome demo and synthetic-auth comparisons passed.
+- Post-deployment bounded unauthenticated Production demo smoke testing on `https://atlas-alpha-vert.vercel.app` (2026-12-14; see [`docs/deployment.md`](deployment.md) for full evidence provenance and execution record) exercised entry, v1.3.7 display, catalogue/Physics A2 availability, responsive layouts, paper creation/detail, Stats, practice XP invariance, mission completion/undo, and reset with zero console errors or protected student-data requests.
+
+### Limitations and boundaries
+- Onboarding (`/onboarding`) is excluded from the guest demo by explicit product decision; Google Docs achievements (`docs_connected`, `linked_notes`), live Google OAuth, hosted student-data operations, and Target-Grade Marks Planner (Milestone 5) remain excluded.
+- Demo readiness and mission scoring run in browser-local TypeScript modeled on SQL rules without direct PostgreSQL execution; authenticated UI parity used synthetic local Supabase fixtures rather than live Google OAuth; unauthenticated Production demo testing does not establish live signed-in Production mutation, pagination, or cross-user isolation coverage.
+
+## [1.3.6] - 2026-12-10
+
+### Added
+- **Demo Target-Grade Selection**: Visitors can change sample target grades (`A*`–`E`) per subject on `/demo/subjects/[subjectId]` using `TargetGradePicker` in isolated demo mode, persisted in `sessionStorage` and restored on **Reset demo**.
+- **Multi-Question Practice Logging & Editing**: `/demo/logs` now reuses `LogQuestionsModal` in explicit demo mode to add/remove multiple questions, validate chapters and source details, and reopen/edit existing demo question-practice sessions (with cancellation leaving state untouched).
+- **Full-Paper Question Breakdown & Shared Full-Paper Form**: Reused `LogPaperModal` in explicit demo mode and added an accessible **Question Breakdown** dialog on `/demo/logs` full-paper cards to inspect and edit chapter-level mark breakdowns (preserving question labels such as `2(a)`) validated against the paper's score, updating `/demo/stats` chapter accuracy immediately.
+- **v1.3.5 Session Compatibility**: `parseDemoState` (`DEMO_SCHEMA_VERSION = 2`) upgrades valid v1 (`v1.3.5`) saved browser sessions seamlessly without losing progress.
+
+### Release status & verification
+- Merged to `main` via PR #43 (merge commit `3ed8e1c99de91928b08136be4b6469cb6062af00`, 2026-12-10) and automatically deployed to Vercel Production (GitHub deployment `8442178040`). Requires no database migrations or Production configuration changes. No Git tag or GitHub Release has been created for v1.3.6.
+
+### Limitations and boundaries
+- Editable target grades in demo mode do not simulate the planned **Target-Grade Marks Planner** (Milestone 5), which remains excluded with zero invented Cambridge thresholds.
+- At v1.3.6, subject enrollment, study-route and paper-combination changes, exam-date editing, full-paper header editing, paper stage re-tagging, and standalone `/demo/past-papers/[paperId]` routes remained unavailable in demo mode (subsequently added in v1.3.7).
+- Demo readiness remains a browser-local estimate modeled on the 35/25/40 weighting without direct PostgreSQL `compute_readiness_score` execution.
+
+## [1.3.5] - 2026-12-09
+
+### Added
+- Public `/demo` route tree (`/demo`, `/demo/subjects`, `/demo/subjects/[subjectId]`, `/demo/stats`, `/demo/logs`) and an **Explore demo** entry beside Google sign-in on `/login`.
+- Fictional sample student (`Maya Lin`) with three Cambridge International A-Level subjects (Mathematics 9709, Physics 9702, Chemistry 9701), chapter progress, daily missions, full-paper logs, and question-practice sessions.
+- Persistent **Demo — sample data** banner with one-click **Reset demo**, dismissible 3-step tour (**Plan today**, **Record practice**, **Understand progress**), **Project overview** dialog, and direct **Sign in** link.
+- Interactive mission completion, 10-minute undo, mission replacement, chapter notes/confidence updates, and full-paper / question-practice logging with live analytics recomputation via existing pure domain modules (`lib/xp.ts`, `lib/dashboard-state.ts`, `lib/practice-analytics.ts`, `lib/practice-trend.ts`, `lib/subject-chapters.ts`) and a browser-local readiness estimate modeled on the 35/25/40 weighting.
+
+### Security and isolation guarantees
+- Global authentication guards (`proxy.ts`, `lib/auth/route-guard.ts`, `app/(app)/layout.tsx`) and protected server actions remain untouched and are never bypassed.
+- Demo state is stored exclusively under `atlas_demo_state_v1` in browser `sessionStorage` (separate from authenticated `session-cache.ts` and Supabase cookies), validated with Zod (rejecting malformed, oversized, incompatible-schema, or prototype-pollution payloads), and falls back gracefully to in-memory state when storage is unavailable.
+- Demo components never import or invoke Supabase clients or production student-data mutations, and no demo records are transferred into real accounts.
+
+### Limitations and boundaries
+- Merged to `main` via PR #42 (merge commit `851395b53dfa68b6f3324218b4afb1ce055b9767`, 2026-12-09) and automatically deployed to Vercel Production (GitHub deployment `8404085708`); requires no database migrations or Production configuration changes. No Git tag or GitHub Release has been created for v1.3.5.
+- Milestone 5 (Target-Grade Marks Planner) is planned on this baseline and intentionally excluded; no Cambridge grade thresholds are simulated.
+- At v1.3.5, subject enrollment, route/exam-date/target-grade editing, and Google Docs integration were disabled in demo mode (target-grade selection was added in v1.3.6; subject enrollment, route/paper setup, and exam-date editing were added in v1.3.7; Google Docs integration remains unstarted).
+- Demo readiness is a browser-local estimate without direct PostgreSQL `compute_readiness_score` execution.
+- Live Google OAuth authenticated-to-demo browser transitions require a hosted Supabase Auth session; local browser verification used a synthetic local auth stub and automated tests verify cache/state namespace isolation.
 
 ## [1.3.4] - 2026-11-11
 

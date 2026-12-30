@@ -17,6 +17,10 @@ interface MissionListProps {
   onError: (errorMsg: string) => void
   onGenerate: () => Promise<void>
   generating: boolean
+  demoMode?: boolean
+  onCompleteDemo?: (id: string) => Promise<{ result?: CompleteMissionResult; error?: string }> | { result?: CompleteMissionResult; error?: string }
+  onUndoDemo?: (id: string) => Promise<{ result?: UndoMissionResult; error?: string }> | { result?: UndoMissionResult; error?: string }
+  onReplaceDemo?: (id: string) => Promise<{ result?: ReplaceMissionResult; error?: string }> | { result?: ReplaceMissionResult; error?: string }
 }
 
 export function calculateCompletionTotalXp(result: CompleteMissionResult): number {
@@ -64,6 +68,10 @@ export default function MissionList({
   onError,
   onGenerate,
   generating,
+  demoMode = false,
+  onCompleteDemo,
+  onUndoDemo,
+  onReplaceDemo,
 }: MissionListProps) {
   const activeMissions = missions.filter((m) => m.status !== 'skipped')
   const completedCount = activeMissions.filter((m) => m.status === 'completed').length
@@ -333,6 +341,10 @@ export default function MissionList({
               onUndo={onUndo}
               onReplace={onReplace}
               onError={onError}
+              demoMode={demoMode}
+              onCompleteDemo={onCompleteDemo}
+              onUndoDemo={onUndoDemo}
+              onReplaceDemo={onReplaceDemo}
             />
           ))}
         </div>

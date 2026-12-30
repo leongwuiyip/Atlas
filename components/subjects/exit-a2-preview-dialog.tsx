@@ -15,6 +15,8 @@ interface Props {
   subject: Subject
   onExited?: () => void
   returnFocusRef?: React.RefObject<HTMLElement | null>
+  demoMode?: boolean
+  onConfirmDemo?: () => Promise<{ error?: string }> | { error?: string }
 }
 
 export default function ExitA2PreviewDialog({
@@ -24,6 +26,8 @@ export default function ExitA2PreviewDialog({
   subject,
   onExited,
   returnFocusRef,
+  demoMode = false,
+  onConfirmDemo,
 }: Props) {
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
@@ -31,14 +35,22 @@ export default function ExitA2PreviewDialog({
 
   const handleConfirm = () => {
     setError(null)
+    if (demoMode && !onConfirmDemo) {
+      setError('Demo exit A2 preview handler is unavailable.')
+      return
+    }
     startTransition(async () => {
-      const res = await exitManualA2Preview(enrollment.id)
+      const res = demoMode
+        ? await onConfirmDemo!()
+        : await exitManualA2Preview(enrollment.id)
       if (res.error) {
         setError(res.error)
       } else {
         onExited?.()
-        invalidateSessionCache(enrollment.subject_id)
-        router.refresh()
+        if (!demoMode) {
+          invalidateSessionCache(enrollment.subject_id)
+          router.refresh()
+        }
         onClose()
       }
     })

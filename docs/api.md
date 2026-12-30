@@ -47,6 +47,8 @@ Custom endpoints for authentication, statistics, and integrations:
 - **`GET /api/docs/callback`**: Captures and stores encrypted Google Docs tokens.
 - **`POST /api/docs/sync`**: Refreshes tokens and syncs note document status.
 
+> **Recruiter Demo Isolation Note (`v1.3.5`–`v1.3.7`)**: The public `/demo` routes run entirely on browser-local state (`sessionStorage` key `atlas_demo_state_v1` / in-memory fallback) and introduce no new public mutation API endpoints or unauthenticated Supabase RPCs. Demo views never invoke protected Server Actions or `GET /api/stats`.
+
 ## Error Handling
 Standardized JSON error responses ensure predictable client-side behavior:
 ```json

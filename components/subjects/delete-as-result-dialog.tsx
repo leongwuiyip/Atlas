@@ -23,6 +23,10 @@ interface Props {
   isFinalActualResult: boolean
   onDeleted?: (deletedId: string) => void
   returnFocusRef?: React.RefObject<HTMLElement | null>
+  demoMode?: boolean
+  onConfirmDemo?: (
+    resultId: string
+  ) => Promise<{ deletedId?: string; error?: string }> | { deletedId?: string; error?: string }
 }
 
 export default function DeleteAsResultDialog({
@@ -34,6 +38,8 @@ export default function DeleteAsResultDialog({
   isFinalActualResult,
   onDeleted,
   returnFocusRef,
+  demoMode = false,
+  onConfirmDemo,
 }: Props) {
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
@@ -44,18 +50,28 @@ export default function DeleteAsResultDialog({
   const handleConfirm = () => {
     if (isPending) return
     setError(null)
+    if (demoMode && !onConfirmDemo) {
+      setError('Demo delete AS result handler is unavailable.')
+      return
+    }
     startTransition(async () => {
-      const res = await deleteManualA2PreviewAsResult({
-        userSubjectId: enrollment.id,
-        resultId: result.id,
-      })
+      const res = demoMode
+        ? await onConfirmDemo!(result.id)
+        : await deleteManualA2PreviewAsResult({
+            userSubjectId: enrollment.id,
+            resultId: result.id,
+          })
 
       if (res.error) {
         setError(res.error)
       } else {
-        invalidateSessionCache(enrollment.subject_id)
+        if (!demoMode) {
+          invalidateSessionCache(enrollment.subject_id)
+        }
         onDeleted?.(res.deletedId ?? result.id)
-        router.refresh()
+        if (!demoMode) {
+          router.refresh()
+        }
         onClose()
       }
     })

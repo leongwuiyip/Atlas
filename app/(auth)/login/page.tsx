@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { signInWithGoogle } from '@/lib/supabase/actions'
 import { useSearchParams } from 'next/navigation'
 import { Suspense } from 'react'
@@ -150,8 +151,8 @@ export default function LoginPage() {
           </Suspense>
         </div>
 
-        {/* Google Sign In */}
-        <div style={{ width: '100%' }}>
+        {/* Google Sign In & Recruiter Demo */}
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <form action={signInWithGoogle}>
             <button
               type="submit"
@@ -179,6 +180,42 @@ export default function LoginPage() {
               <span>Continue with Google</span>
             </button>
           </form>
+
+          <Link
+            href="/demo"
+            className="touch-target-btn"
+            style={{
+              width: '100%',
+              height: 48,
+              minHeight: 48,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'var(--accent-soft)',
+              border: '1px solid var(--border-accent)',
+              borderRadius: 'var(--radius-md)',
+              color: 'var(--accent-primary)',
+              fontSize: '0.9375rem',
+              fontWeight: 600,
+              fontFamily: 'var(--font-sans)',
+              textDecoration: 'none',
+              transition: 'border-color 150ms ease, background 150ms ease',
+            }}
+          >
+            Explore demo
+          </Link>
+
+          <p
+            style={{
+              margin: 0,
+              fontSize: '0.78rem',
+              color: 'var(--text-muted)',
+              textAlign: 'center',
+              lineHeight: 1.45,
+            }}
+          >
+            Try the full study workflow with fictional sample data — no sign-in required.
+          </p>
         </div>
 
         {/* Footer note */}

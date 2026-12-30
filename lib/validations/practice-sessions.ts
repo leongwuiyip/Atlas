@@ -83,6 +83,42 @@ export const PracticeUpdateSchema = z.strictObject({
   sessionId: uuid,
 }).superRefine(checkWriteFields)
 
+const demoId = z.string().min(1).max(200)
+const DemoPracticeProvenanceSchema = z.strictObject({
+  subjectPaperId: demoId.nullable().optional(),
+  paperNumber: nullableInteger(1, 9),
+  examYear: nullableInteger(1990, 2100),
+  examSeries: z.enum(['feb_mar', 'may_jun', 'oct_nov']).nullable().optional(),
+  examVariant: nullableInteger(1, 9),
+  sourceLabel: z.string().trim().max(120).nullable().optional(),
+})
+const demoItemFields = {
+  ...itemFields,
+  chapterIds: z.array(demoId).min(1, 'Select at least one chapter for each question').max(200)
+    .refine(ids => new Set(ids).size === ids.length, 'Duplicate chapter mapping'),
+}
+const DemoPracticeItemSchema = z.discriminatedUnion('provenanceMode', [
+  z.strictObject({ ...demoItemFields, provenanceMode: z.literal('inherit') }),
+  z.strictObject({ ...demoItemFields, provenanceMode: z.literal('override'), provenance: DemoPracticeProvenanceSchema }),
+  z.strictObject({ ...demoItemFields, provenanceMode: z.literal('none'), provenance: noneProvenance.optional() }),
+])
+const demoWriteFields = {
+  ...writeFields,
+  provenance: DemoPracticeProvenanceSchema.optional(),
+  items: z.array(DemoPracticeItemSchema).min(1).max(200),
+}
+
+export const DemoPracticeCreateSchema = z.strictObject({
+  ...demoWriteFields,
+  subjectId: demoId,
+  stage: z.enum(['as', 'a2']),
+}).superRefine(checkWriteFields)
+
+export const DemoPracticeUpdateSchema = z.strictObject({
+  ...demoWriteFields,
+  sessionId: demoId,
+}).superRefine(checkWriteFields)
+
 export const PracticeDeleteSchema = z.strictObject({ sessionId: uuid })
 
 export const PracticeHistoryQuerySchema = z.strictObject({

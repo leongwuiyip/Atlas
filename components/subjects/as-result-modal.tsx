@@ -14,6 +14,7 @@ import { invalidateSessionCache } from '@/lib/session-cache'
 import type {
   EligibleCarryForwardSitting,
   PaperSession,
+  SaveManualA2PreviewAsResultInput,
   Subject,
   SubjectStageResult,
   UserSubject,
@@ -34,6 +35,10 @@ interface Props {
   eligibleCarryForwardSittings?: readonly EligibleCarryForwardSitting[]
   onSaved?: (savedResult: SubjectStageResult) => void
   returnFocusRef?: React.RefObject<HTMLElement | null>
+  demoMode?: boolean
+  onSubmitDemo?: (
+    input: Omit<SaveManualA2PreviewAsResultInput, 'userSubjectId'>
+  ) => Promise<{ result?: SubjectStageResult; error?: string }> | { result?: SubjectStageResult; error?: string }
 }
 
 export default function AsResultModal({
@@ -45,6 +50,8 @@ export default function AsResultModal({
   eligibleCarryForwardSittings = [],
   onSaved,
   returnFocusRef,
+  demoMode = false,
+  onSubmitDemo,
 }: Props) {
   const router = useRouter()
   const isEditing = Boolean(editingResult)
@@ -151,16 +158,26 @@ export default function AsResultModal({
       return
     }
 
+    if (demoMode && !onSubmitDemo) {
+      setError('Demo AS result handler is unavailable.')
+      return
+    }
+
     startTransition(async () => {
-      const res = await saveManualA2PreviewAsResult({
-        userSubjectId: enrollment.id,
+      const payload: Omit<SaveManualA2PreviewAsResultInput, 'userSubjectId'> = {
         resultId: editingResult?.id ?? null,
         scoreObtained: obtained,
         scoreMaximum: maximum,
         examSeries,
         examYear: year,
         carryForward,
-      })
+      }
+      const res = demoMode
+        ? await onSubmitDemo!(payload)
+        : await saveManualA2PreviewAsResult({
+            userSubjectId: enrollment.id,
+            ...payload,
+          })
 
       if (res.error) {
         setError(res.error)
@@ -168,8 +185,10 @@ export default function AsResultModal({
         if (res.result) {
           onSaved?.(res.result)
         }
-        invalidateSessionCache(enrollment.subject_id)
-        router.refresh()
+        if (!demoMode) {
+          invalidateSessionCache(enrollment.subject_id)
+          router.refresh()
+        }
         onClose()
       }
     })
@@ -429,7 +448,9 @@ export default function AsResultModal({
                 lineHeight: 1.45,
               }}
             >
-              {eligibleCarryForwardSittings.length === 0
+              {demoMode
+                ? 'Browser-local demo mode: AS result changes are saved to your local demo session only.'
+                : eligibleCarryForwardSittings.length === 0
                 ? 'No published carry-forward evidence is available for this staged route. Leave unchecked unless an eligible sitting is published.'
                 : !matchingSitting
                 ? `No published carry-forward evidence exists for ${SERIES_LABEL[examSeries]} ${examYear || 'this year'} on this route (eligible: ${eligibleCarryForwardSittings

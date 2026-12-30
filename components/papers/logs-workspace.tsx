@@ -29,7 +29,12 @@ import {
 } from '@/lib/session-cache'
 import { formatDateOnly } from '@/lib/date'
 import type { PaperWithSubject } from '@/types'
-import type { PracticeFormSubjectOption, PracticeSessionRead } from '@/types/practice-sessions'
+import type {
+  PracticeCreateInput,
+  PracticeFormSubjectOption,
+  PracticeSessionRead,
+  PracticeUpdateInput,
+} from '@/types/practice-sessions'
 
 const LogQuestionsModal = dynamic(
   () => import('./log-questions-modal').then((module) => module.LogQuestionsModal),
@@ -64,6 +69,18 @@ export interface LogsWorkspaceProps {
   historyError?: string | null
   initialPapers?: PaperWithSubject[]
   initialUntaggedPapers?: PaperWithSubject[]
+  demoMode?: boolean
+  readinessDisclosure?: string
+  onSelectSubjectDemo?: (subjectId: string | null) => void
+  onOpenLogPaperDemo?: () => void
+  onSubmitQuestionsDemo?: (
+    payload:
+      | { mode: 'create'; input: PracticeCreateInput }
+      | { mode: 'edit'; input: PracticeUpdateInput }
+  ) => Promise<{ error?: string }> | { error?: string }
+  onDeleteSessionDemo?: (
+    sessionId: string
+  ) => Promise<{ error?: string } | void> | { error?: string } | void
   children?: ReactNode
 }
 
@@ -85,6 +102,12 @@ export function LogsWorkspace({
   historyError = null,
   initialPapers = EMPTY_PAPERS,
   initialUntaggedPapers = EMPTY_PAPERS,
+  demoMode = false,
+  readinessDisclosure,
+  onSelectSubjectDemo,
+  onOpenLogPaperDemo,
+  onSubmitQuestionsDemo,
+  onDeleteSessionDemo,
   children,
 }: LogsWorkspaceProps) {
   const router = useRouter()
@@ -131,12 +154,16 @@ export function LogsWorkspace({
   const [prevSubjectId, setPrevSubjectId] = useState<string | null>(initialPreferredSubjectId)
   const [prevPage, setPrevPage] = useState<number>(initialPage)
   const [prevSessions, setPrevSessions] = useState<PracticeSessionRead[]>(initialSessions)
+  const [prevPapers, setPrevPapers] = useState<PaperWithSubject[]>(initialPapers)
+  const [prevUntaggedPapers, setPrevUntaggedPapers] = useState<PaperWithSubject[]>(initialUntaggedPapers)
 
   if (userId !== prevUserId) {
     setPrevUserId(userId)
     setPrevSubjectId(initialPreferredSubjectId)
     setPrevPage(initialPage)
     setPrevSessions(initialSessions)
+    setPrevPapers(initialPapers)
+    setPrevUntaggedPapers(initialUntaggedPapers)
 
     setSelectedSubjectId(initialPreferredSubjectId)
     setDisplayedSubjectId(initialPreferredSubjectId)
@@ -155,6 +182,8 @@ export function LogsWorkspace({
     setPrevSubjectId(initialPreferredSubjectId)
     setPrevPage(initialPage)
     setPrevSessions(initialSessions)
+    setPrevPapers(initialPapers)
+    setPrevUntaggedPapers(initialUntaggedPapers)
 
     setSelectedSubjectId(initialPreferredSubjectId)
     setDisplayedSubjectId(initialPreferredSubjectId)
@@ -166,8 +195,14 @@ export function LogsWorkspace({
     setUntaggedPapersList(initialUntaggedPapers)
     setIsSwitching(false)
     setSwitchError(null)
-  } else if (initialSessions !== prevSessions) {
+  } else if (
+    initialSessions !== prevSessions ||
+    initialPapers !== prevPapers ||
+    initialUntaggedPapers !== prevUntaggedPapers
+  ) {
     setPrevSessions(initialSessions)
+    setPrevPapers(initialPapers)
+    setPrevUntaggedPapers(initialUntaggedPapers)
 
     if (selectedSubjectId === initialPreferredSubjectId && selectedPage === initialPage) {
       setSessionsList(initialSessions)
@@ -206,6 +241,7 @@ export function LogsWorkspace({
 
   // Seed cache, synchronize active user, and handle browser Back/Forward (popstate)
   useEffect(() => {
+    if (demoMode) return
     activeUserIdRef.current = userId
     switchRequestIdRef.current++
     if (userId) setSessionUserId(userId)
@@ -234,6 +270,7 @@ export function LogsWorkspace({
       window.removeEventListener('popstate', handlePopState)
     }
   }, [
+    demoMode,
     userId,
     initialPreferredSubjectId,
     initialPage,
@@ -246,6 +283,7 @@ export function LogsWorkspace({
 
   // Subscribe to real mutation invalidations
   useEffect(() => {
+    if (demoMode) return
     return subscribeSessionCache((affectedSubjectId) => {
       const isRelevant =
         !affectedSubjectId ||
@@ -257,7 +295,7 @@ export function LogsWorkspace({
         navigateToRef.current(selectedSubjectId, selectedPage, false, true)
       }
     })
-  }, [selectedSubjectId, selectedPage])
+  }, [demoMode, selectedSubjectId, selectedPage])
 
   // Consume cataloguePromise safely, supporting streamed RSC thenables
   useEffect(() => {
@@ -297,6 +335,14 @@ export function LogsWorkspace({
   }, [cataloguePromise])
 
   function navigateTo(targetSubjectId: string | null, targetPage: number, pushToHistory = true, force = false) {
+    if (demoMode) {
+      setSelectedSubjectId(targetSubjectId)
+      setDisplayedSubjectId(targetSubjectId)
+      setSelectedPage(targetPage)
+      setDisplayedPage(targetPage)
+      onSelectSubjectDemo?.(targetSubjectId)
+      return
+    }
     const isSameTarget = targetSubjectId === selectedSubjectId && targetPage === selectedPage
     if (!force && isSameTarget && !switchError) {
       return
@@ -393,7 +439,7 @@ export function LogsWorkspace({
     if (selectedSubjectId) params.set('subject', selectedSubjectId)
     if (targetPage > 1) params.set('page', String(targetPage))
     const query = params.toString()
-    return `/logs${query ? `?${query}` : ''}`
+    return `${demoMode ? '/demo/logs' : '/logs'}${query ? `?${query}` : ''}`
   }
 
   const subjectNames = new Map(
@@ -423,15 +469,23 @@ export function LogsWorkspace({
     setDeleteError('')
     startTransition(async () => {
       try {
-        const result = await deletePracticeSession({ sessionId: deleteTarget.id })
-        if (result.error) {
+        const result = demoMode
+          ? onDeleteSessionDemo
+            ? await onDeleteSessionDemo(deleteTarget.id)
+            : { error: 'Demo delete handler is unavailable.' }
+          : await deletePracticeSession({ sessionId: deleteTarget.id })
+        if (result?.error) {
           setDeleteError(result.error)
           requestAnimationFrame(() => deleteErrorRef.current?.focus())
         } else {
-          // Invalidate cache for the actual affected subject, not just the currently selected tab
-          invalidateSessionCache(deleteTarget.subject_id)
+          if (!demoMode) {
+            // Invalidate cache for the actual affected subject, not just the currently selected tab
+            invalidateSessionCache(deleteTarget.subject_id)
+          }
           setDeleteTarget(null)
-          router.refresh()
+          if (!demoMode) {
+            router.refresh()
+          }
         }
       } catch {
         setDeleteError('Could not delete the session. Please retry.')
@@ -457,7 +511,7 @@ export function LogsWorkspace({
         <SubjectFilterTabs
           subjects={filterSubjects}
           activeId={selectedSubjectId}
-          basePath="/logs"
+          basePath={demoMode ? '/demo/logs' : '/logs'}
           ariaLabel="Filter logs by subject"
           onSelect={handleSubjectSelect}
         />
@@ -527,9 +581,21 @@ export function LogsWorkspace({
                 </h2>
                 <p style={{ color: 'var(--text-muted)', margin: '4px 0 0' }}>
                   Record complete papers and review your results.
+                  {readinessDisclosure ? ` ${readinessDisclosure}` : ''}
                 </p>
               </div>
-              <LogPaperButton timeZone={timeZone} preferredSubjectId={selectedSubjectId} />
+              {demoMode ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!onOpenLogPaperDemo}
+                  onClick={() => onOpenLogPaperDemo?.()}
+                >
+                  + Log Paper
+                </button>
+              ) : (
+                <LogPaperButton timeZone={timeZone} preferredSubjectId={selectedSubjectId} />
+              )}
             </div>
 
             {isLogsStaleOrSwitching ? (
@@ -829,15 +895,21 @@ export function LogsWorkspace({
           timeZone={timeZone}
           preferredSubjectId={selectedSubjectId}
           existing={editSession ?? undefined}
+          demoMode={demoMode}
+          onSubmitDemo={onSubmitQuestionsDemo}
           onClose={() => {
             setCreateOpen(false)
             setEditSession(null)
           }}
           onSuccess={(savedSubjectId?: string) => {
-            invalidateSessionCache(savedSubjectId ?? selectedSubjectId ?? undefined)
+            if (!demoMode) {
+              invalidateSessionCache(savedSubjectId ?? selectedSubjectId ?? undefined)
+            }
             setCreateOpen(false)
             setEditSession(null)
-            router.refresh()
+            if (!demoMode) {
+              router.refresh()
+            }
           }}
         />
       )}

@@ -17,9 +17,17 @@ interface Props {
   subjectId: string
   currentGrade: string | null
   color: string
+  demoMode?: boolean
+  onSelectGrade?: (grade: Grade) => { error?: string } | void | Promise<{ error?: string } | void>
 }
 
-export default function TargetGradePicker({ subjectId, currentGrade, color }: Props) {
+export default function TargetGradePicker({
+  subjectId,
+  currentGrade,
+  color,
+  demoMode = false,
+  onSelectGrade,
+}: Props) {
   const router = useRouter()
   const normalizedCurrentGrade =
     currentGrade && currentGrade.trim().length > 0 ? currentGrade : null
@@ -36,6 +44,7 @@ export default function TargetGradePicker({ subjectId, currentGrade, color }: Pr
   const ref = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const prefersReduced = useReducedMotion()
+
   const [placement, setPlacement] = useState<{
     left?: number | string
     right?: number | string
@@ -102,19 +111,67 @@ export default function TargetGradePicker({ subjectId, currentGrade, color }: Pr
     return () => window.removeEventListener('resize', computePlacement)
   }, [open])
 
-  // Close on outside click
+  // Close on outside click or Escape key
   useEffect(() => {
     function handle(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false)
       }
     }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === 'Escape' && open) {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
     document.addEventListener('mousedown', handle)
-    return () => document.removeEventListener('mousedown', handle)
-  }, [])
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handle)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [open])
 
   const handleSelect = (g: Grade) => {
+    const previousGrade = grade
     setError(null)
+    if (demoMode) {
+      setOpen(false)
+      if (!onSelectGrade) {
+        setError('Demo target-grade handler is unavailable.')
+        return
+      }
+      setGrade(g)
+      try {
+        const maybePromise = onSelectGrade(g)
+        if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
+          void (maybePromise as Promise<{ error?: string } | void>)
+            .then((res) => {
+              if (res && typeof res === 'object' && res.error) {
+                setGrade(previousGrade)
+                setError(res.error)
+              }
+            })
+            .catch(() => {
+              setGrade(previousGrade)
+              setError('Could not update target grade.')
+            })
+        } else if (
+          maybePromise &&
+          typeof maybePromise === 'object' &&
+          'error' in maybePromise &&
+          typeof maybePromise.error === 'string' &&
+          maybePromise.error
+        ) {
+          setGrade(previousGrade)
+          setError(maybePromise.error)
+        }
+      } catch {
+        setGrade(previousGrade)
+        setError('Could not update target grade.')
+      }
+      return
+    }
     startTransition(async () => {
       const result = await updateTargetGrade(subjectId, g)
       if (result?.error) {
@@ -281,6 +338,11 @@ export default function TargetGradePicker({ subjectId, currentGrade, color }: Pr
           </motion.div>
         )}
       </AnimatePresence>
+      {error && !open && (
+        <p role="alert" style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--danger)' }}>
+          {error}
+        </p>
+      )}
     </div>
   )
 }

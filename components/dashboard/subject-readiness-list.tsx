@@ -8,9 +8,10 @@ import { formatExamCountdown } from '@/lib/dashboard-display'
 
 interface SubjectReadinessListProps {
   subjects: SubjectReadiness[]
+  basePath?: string
 }
 
-export default function SubjectReadinessList({ subjects }: SubjectReadinessListProps) {
+export default function SubjectReadinessList({ subjects, basePath = '/subjects' }: SubjectReadinessListProps) {
   if (subjects.length === 0) return null
 
   return (
@@ -56,7 +57,7 @@ export default function SubjectReadinessList({ subjects }: SubjectReadinessListP
         return (
           <Link
             key={s.subject_id}
-            href={`/subjects/${s.subject_id}`}
+            href={`${basePath}/${s.subject_id}`}
             style={{ textDecoration: 'none', color: 'inherit' }}
           >
             <div

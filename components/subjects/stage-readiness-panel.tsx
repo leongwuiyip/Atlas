@@ -11,7 +11,11 @@ import DeleteAsResultDialog from './delete-as-result-dialog'
 import { selectAsStageResults } from '@/lib/subjects/as-result-selection'
 import type { PlannerResult } from '@/lib/planner'
 import type {
+  A2TransitionInput,
   EligibleCarryForwardSitting,
+  PaperSelectionInput,
+  SaveManualA2PreviewAsResultInput,
+  StudyRoute,
   Subject,
   SubjectPaperSelection,
   SubjectStageResult,
@@ -30,6 +34,22 @@ interface Props {
   plannerResult?: PlannerResult | null
   onEnrollmentReconciled?: (enrollment: UserSubject, nextStageResults?: SubjectStageResult[]) => void
   onStageResultsReconciled?: (stageResults: SubjectStageResult[]) => void
+  demoMode?: boolean
+  readinessDisclosure?: string
+  onConfigureRouteDemo?: (input: {
+    route: StudyRoute
+    paperSelections: PaperSelectionInput[]
+  }) => Promise<{ success?: boolean; error?: string }> | { success?: boolean; error?: string }
+  onTransitionA2Demo?: (
+    input: Omit<A2TransitionInput, 'userSubjectId'>
+  ) => Promise<{ success?: boolean; error?: string }> | { success?: boolean; error?: string }
+  onSaveAsResultDemo?: (
+    input: Omit<SaveManualA2PreviewAsResultInput, 'userSubjectId'>
+  ) => Promise<{ result?: SubjectStageResult; error?: string }> | { result?: SubjectStageResult; error?: string }
+  onDeleteAsResultDemo?: (
+    resultId: string
+  ) => Promise<{ deletedId?: string; error?: string }> | { deletedId?: string; error?: string }
+  onExitA2PreviewDemo?: () => Promise<{ error?: string }> | { error?: string }
 }
 
 function resolveOverallProjectionDisplay(
@@ -154,6 +174,13 @@ export default function StageReadinessPanel({
   plannerResult = null,
   onEnrollmentReconciled,
   onStageResultsReconciled,
+  demoMode = false,
+  readinessDisclosure,
+  onConfigureRouteDemo,
+  onTransitionA2Demo,
+  onSaveAsResultDemo,
+  onDeleteAsResultDemo,
+  onExitA2PreviewDemo,
 }: Props) {
   const [showA2Modal, setShowA2Modal] = useState(false)
   const [showRouteModal, setShowRouteModal] = useState(false)
@@ -615,6 +642,7 @@ export default function StageReadinessPanel({
                   {projectionDisplay.headline}
                 </strong>{' '}
                 ({projectionDisplay.detail})
+                {readinessDisclosure ? ` · ${readinessDisclosure}` : ''}
               </span>
             </div>
           </div>
@@ -641,6 +669,8 @@ export default function StageReadinessPanel({
             }
             setPendingProjectionRefresh(true)
           }}
+          demoMode={demoMode}
+          onSubmitDemo={onTransitionA2Demo}
         />
       )}
 
@@ -652,6 +682,8 @@ export default function StageReadinessPanel({
           subject={subject}
           initialPaperSelections={paperSelections}
           hasActualAsResult={actualResults.length > 0}
+          demoMode={demoMode}
+          onSubmitDemo={onConfigureRouteDemo}
         />
       )}
 
@@ -663,6 +695,8 @@ export default function StageReadinessPanel({
           subject={subject}
           editingResult={asResultOpener === 'edit' ? selectedActualResult : null}
           eligibleCarryForwardSittings={eligibleCarryForwardSittings}
+          demoMode={demoMode}
+          onSubmitDemo={onSaveAsResultDemo}
           onSaved={(savedResult) => {
             const nextResults = syncedStageResults.some((r) => r.id === savedResult.id)
               ? syncedStageResults.map((r) => (r.id === savedResult.id ? savedResult : r))
@@ -688,6 +722,8 @@ export default function StageReadinessPanel({
           onClose={() => setShowExitPreviewDialog(false)}
           enrollment={syncedEnrollment}
           subject={subject}
+          demoMode={demoMode}
+          onConfirmDemo={onExitA2PreviewDemo}
           onExited={() => {
             const nextEnrollment: UserSubject = {
               ...syncedEnrollment,
@@ -711,6 +747,8 @@ export default function StageReadinessPanel({
           subject={subject}
           result={selectedActualResult}
           isFinalActualResult={actualResults.length === 1}
+          demoMode={demoMode}
+          onConfirmDemo={onDeleteAsResultDemo}
           onDeleted={(deletedId) => {
             const nextResults = syncedStageResults.filter((r) => r.id !== deletedId)
             setSyncedStageResults(nextResults)
