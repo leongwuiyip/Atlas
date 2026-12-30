@@ -4,6 +4,333 @@
 --              bidirectional material-column validation before Migration 039 activation.
 
 BEGIN;
+
+-- ── Pre-seed Fail-Closed Natural-Key Verification & Provenance Snapshot ─────────
+CREATE TEMP TABLE _m038_preserved_import_runs (
+  legacy_id UUID PRIMARY KEY,
+  imported_at TIMESTAMPTZ
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE _m038_preserved_pub_provenance (
+  subject_id UUID PRIMARY KEY,
+  legacy_id UUID NOT NULL,
+  legacy_import_run_id UUID NOT NULL,
+  legacy_official_published_on DATE,
+  legacy_published_at TIMESTAMPTZ,
+  legacy_source_metadata JSONB,
+  legacy_created_at TIMESTAMPTZ
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE _m038_preserved_ws_provenance (
+  subject_id UUID PRIMARY KEY,
+  legacy_id UUID NOT NULL,
+  legacy_source_label TEXT,
+  reviewed_by TEXT,
+  reviewed_at TIMESTAMPTZ,
+  legacy_source_metadata JSONB,
+  legacy_created_at TIMESTAMPTZ
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE _m038_preserved_grade_a_bench (
+  legacy_id UUID NOT NULL,
+  subject_paper_id UUID NOT NULL,
+  approval_status TEXT NOT NULL,
+  approved_by TEXT,
+  approved_at TIMESTAMPTZ,
+  approval_notes TEXT,
+  created_at TIMESTAMPTZ
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE _m038_preserved_extra_bench_groups (
+  LIKE public.grade_threshold_variant_benchmark_groups
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE _m038_preserved_extra_bench_members (
+  group_id UUID NOT NULL,
+  component_code TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
+) ON COMMIT DROP;
+
+DO $$
+DECLARE
+  v_non_det_pub_count INTEGER;
+  v_pub_cnt INTEGER;
+  v_ws_cnt INTEGER;
+  v_we_cnt INTEGER;
+  v_cv_cnt INTEGER;
+  v_cm_cnt INTEGER;
+  v_comb_cnt INTEGER;
+  v_tok_cnt INTEGER;
+  v_cmark_cnt INTEGER;
+  v_bg_cnt INTEGER;
+  v_bm_cnt INTEGER;
+  v_bad_pub INTEGER;
+  v_bad_ws INTEGER;
+  v_bad_bench INTEGER;
+  v_we_md5 TEXT;
+  v_cm_md5 TEXT;
+  v_cmark_md5 TEXT;
+  v_tok_md5 TEXT;
+  v_comb_elig_md5 TEXT;
+  v_cv_paper_md5 TEXT;
+  v_tok_rel_stage_md5 TEXT;
+BEGIN
+  SELECT count(*)::int INTO v_non_det_pub_count
+  FROM public.grade_threshold_publications
+  WHERE exam_year = 2026
+    AND exam_series = 'june'
+    AND id NOT IN (
+      '00000000-0000-4000-8000-000000000021'::uuid,
+      '00000000-0000-4000-8000-000000000022'::uuid,
+      '00000000-0000-4000-8000-000000000023'::uuid,
+      '00000000-0000-4000-8000-000000000024'::uuid,
+      '00000000-0000-4000-8000-000000000025'::uuid
+    );
+
+  IF v_non_det_pub_count > 0 THEN
+    -- 1. Strict row-count & uniqueness checks (catches missing or duplicate/ambiguous rows)
+    SELECT count(*)::int INTO v_pub_cnt FROM public.grade_threshold_publications WHERE exam_year = 2026 AND exam_series = 'june';
+    SELECT count(*)::int INTO v_ws_cnt FROM public.grade_threshold_weighting_sources WHERE document_year = 2026 AND exam_series = 'june';
+    SELECT count(*)::int INTO v_we_cnt FROM public.grade_threshold_weighting_entries we JOIN public.grade_threshold_weighting_sources ws ON ws.id = we.weighting_source_id WHERE ws.document_year = 2026 AND ws.exam_series = 'june';
+    SELECT count(*)::int INTO v_cv_cnt FROM public.grade_threshold_component_variants cv JOIN public.grade_threshold_publications p ON p.id = cv.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+    SELECT count(*)::int INTO v_cm_cnt FROM public.grade_threshold_component_marks cm JOIN public.grade_threshold_component_variants cv ON cv.id = cm.component_variant_id JOIN public.grade_threshold_publications p ON p.id = cv.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+    SELECT count(*)::int INTO v_comb_cnt FROM public.grade_threshold_combinations c JOIN public.grade_threshold_publications p ON p.id = c.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+    SELECT count(*)::int INTO v_tok_cnt FROM public.grade_threshold_combination_tokens t JOIN public.grade_threshold_combinations c ON c.id = t.combination_id JOIN public.grade_threshold_publications p ON p.id = c.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+    SELECT count(*)::int INTO v_cmark_cnt FROM public.grade_threshold_combination_marks cm JOIN public.grade_threshold_combinations c ON c.id = cm.combination_id JOIN public.grade_threshold_publications p ON p.id = c.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+    SELECT count(*)::int INTO v_bg_cnt FROM public.grade_threshold_variant_benchmark_groups bg JOIN public.grade_threshold_publications p ON p.id = bg.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+    SELECT count(*)::int INTO v_bm_cnt FROM public.grade_threshold_variant_benchmark_members bm JOIN public.grade_threshold_variant_benchmark_groups bg ON bg.id = bm.group_id JOIN public.grade_threshold_publications p ON p.id = bg.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    IF v_pub_cnt <> 5 OR v_ws_cnt <> 5 OR v_we_cnt <> 190 OR v_cv_cnt <> 114 OR v_cm_cnt <> 570
+       OR v_comb_cnt <> 184 OR v_tok_cnt <> 542 OR v_cmark_cnt <> 1059 OR v_bg_cnt <> 5 OR v_bm_cnt <> 15 THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Unexpected legacy June 2026 counts (pub=%, ws=%, we=%, cv=%, cm=%, comb=%, tok=%, cmark=%, bg=%, bm=%)',
+        v_pub_cnt, v_ws_cnt, v_we_cnt, v_cv_cnt, v_cm_cnt, v_comb_cnt, v_tok_cnt, v_cmark_cnt, v_bg_cnt, v_bm_cnt
+        USING ERRCODE = 'P0001';
+    END IF;
+
+    -- 2. Publication & weighting-source natural-key + checksum check
+    WITH expected_pub_sha(code, sha) AS (
+      VALUES
+        ('9701', decode('3ecf1e2e1f8adc21efdf0146293d9aecdf741bf80285d4d8cf80ac0882e1104a', 'hex')),
+        ('9702', decode('211cfe1b7997bd6ff44e2e221e6d21f0188b3a0ff3615cd902e5692eaf7c8feb', 'hex')),
+        ('9709', decode('1b277a4090965f8d3a7d1f80973952f87521d17b398754f26f695bcfdf46ddab', 'hex')),
+        ('9231', decode('987ccee47b348f8ae0d3a2f398790616a9fc6aa5851d6c279482aed220eaf0af', 'hex')),
+        ('9618', decode('6140b3b0b508ce28ac32c7f1522094c267d18ac60a1ac41f82f485db34527f6c', 'hex'))
+    )
+    SELECT count(*)::int INTO v_bad_pub
+    FROM public.grade_threshold_publications p
+    JOIN public.subjects s ON s.id = p.subject_id
+    LEFT JOIN expected_pub_sha e ON e.code = s.code
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june'
+      AND (e.code IS NULL OR p.source_checksum_sha256 IS DISTINCT FROM e.sha OR p.revision_number IS DISTINCT FROM 1 OR p.publication_status <> 'published' OR NOT p.is_active);
+
+    IF v_bad_pub > 0 THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Publication checksum/state mismatch (count=%)', v_bad_pub USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT count(*)::int INTO v_bad_ws
+    FROM public.grade_threshold_weighting_sources ws
+    JOIN public.subjects s ON s.id = ws.subject_id
+    WHERE ws.document_year = 2026 AND ws.exam_series = 'june'
+      AND (s.code NOT IN ('9701','9702','9709','9231','9618')
+           OR ws.source_checksum_sha256 IS DISTINCT FROM decode('d96f96e5d8847470fd7291f75aa01184b3c0cff7075b5010968e16d94218ada9', 'hex')
+           OR ws.review_status <> 'approved');
+
+    IF v_bad_ws > 0 THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Weighting source checksum/state mismatch (count=%)', v_bad_ws USING ERRCODE = 'P0001';
+    END IF;
+
+    -- 3. Natural-key content digests (marks, weightings, tokens, route eligibility)
+    SELECT md5(string_agg(
+      s.code || '|' || we.raw_token || '|' || we.token_kind || '|' ||
+      we.raw_maximum::text || '|' || we.weighted_maximum::text || '|' ||
+      we.official_weighting_factor::text || '|' || we.source_page::text,
+      E'\n' ORDER BY s.code, we.raw_token, we.token_kind
+    )) INTO v_we_md5
+    FROM public.grade_threshold_weighting_entries we
+    JOIN public.grade_threshold_weighting_sources ws ON ws.id = we.weighting_source_id
+    JOIN public.subjects s ON s.id = ws.subject_id
+    WHERE ws.document_year = 2026 AND ws.exam_series = 'june';
+
+    IF v_we_md5 IS DISTINCT FROM 'd2f3b739d825e87561ee56c2ea25c584' THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Weighting entries natural-key content mismatch' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT md5(string_agg(
+      s.code || '|' || cv.component_code || '|' || cv.raw_maximum_mark::text || '|' ||
+      cm.grade || '|' || cm.threshold_mark::text,
+      E'\n' ORDER BY s.code, cv.component_code, cm.grade
+    )) INTO v_cm_md5
+    FROM public.grade_threshold_component_marks cm
+    JOIN public.grade_threshold_component_variants cv ON cv.id = cm.component_variant_id
+    JOIN public.grade_threshold_publications p ON p.id = cv.publication_id
+    JOIN public.subjects s ON s.id = p.subject_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    IF v_cm_md5 IS DISTINCT FROM '2c329a0bf14aefe4419c840a17c959c3' THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Component marks natural-key content mismatch' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT md5(string_agg(
+      s.code || '|' || c.canonical_key || '|' || c.qualification_level || '|' ||
+      c.route_type || '|' || c.maximum_mark::text || '|' ||
+      cm.grade || '|' || cm.threshold_mark::text,
+      E'\n' ORDER BY s.code, c.canonical_key, cm.grade
+    )) INTO v_cmark_md5
+    FROM public.grade_threshold_combination_marks cm
+    JOIN public.grade_threshold_combinations c ON c.id = cm.combination_id
+    JOIN public.grade_threshold_publications p ON p.id = c.publication_id
+    JOIN public.subjects s ON s.id = p.subject_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    IF v_cmark_md5 IS DISTINCT FROM '533fb65541a52c1bcdbbffa84fad53ce' THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Combination marks natural-key content mismatch' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT md5(string_agg(
+      s.code || '|' || c.canonical_key || '|' || t.token_position::text || '|' ||
+      t.raw_token || '|' || t.token_kind || '|' ||
+      COALESCE(t.maximum_mark::text, '') || '|' || COALESCE(t.weighting_factor::text, ''),
+      E'\n' ORDER BY s.code, c.canonical_key, t.token_position
+    )) INTO v_tok_md5
+    FROM public.grade_threshold_combination_tokens t
+    JOIN public.grade_threshold_combinations c ON c.id = t.combination_id
+    JOIN public.grade_threshold_publications p ON p.id = c.publication_id
+    JOIN public.subjects s ON s.id = p.subject_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    IF v_tok_md5 IS DISTINCT FROM '423e1172e93d81b8077d20719090c617' THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Combination tokens natural-key content mismatch' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT md5(string_agg(
+      s.code || '|' || c.canonical_key || '|' ||
+      c.planner_eligibility || '|' || COALESCE(c.atlas_route_id::text, 'NULL'),
+      E'\n' ORDER BY s.code, c.canonical_key
+    )) INTO v_comb_elig_md5
+    FROM public.grade_threshold_combinations c
+    JOIN public.grade_threshold_publications p ON p.id = c.publication_id
+    JOIN public.subjects s ON s.id = p.subject_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    IF v_comb_elig_md5 IS DISTINCT FROM 'd20804d783574224ad4f2288e1996808' THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Unexpected combination route/eligibility state' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT md5(string_agg(
+      s.code || '|' || cv.component_code || '|' || COALESCE(sp.paper_number::text, 'NULL'),
+      E'\n' ORDER BY s.code, cv.component_code
+    )) INTO v_cv_paper_md5
+    FROM public.grade_threshold_component_variants cv
+    JOIN public.grade_threshold_publications p ON p.id = cv.publication_id
+    JOIN public.subjects s ON s.id = p.subject_id
+    LEFT JOIN public.subject_papers sp ON sp.id = cv.subject_paper_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    IF v_cv_paper_md5 IS DISTINCT FROM '5a9b0ab9cc31fa4f7dcaff5fef1d69b5' THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Unexpected component-to-paper link' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT md5(string_agg(
+      s.code || '|' || c.canonical_key || '|' || t.token_position::text || '|' ||
+      COALESCE(t.stage, 'NULL') || '|' ||
+      COALESCE(cv.component_code, 'NULL') || '|' ||
+      COALESCE(we.raw_token || ':' || we.token_kind, 'NULL'),
+      E'\n' ORDER BY s.code, c.canonical_key, t.token_position
+    )) INTO v_tok_rel_stage_md5
+    FROM public.grade_threshold_combination_tokens t
+    JOIN public.grade_threshold_combinations c ON c.id = t.combination_id
+    JOIN public.grade_threshold_publications p ON p.id = c.publication_id
+    JOIN public.subjects s ON s.id = p.subject_id
+    LEFT JOIN public.grade_threshold_component_variants cv ON cv.id = t.resolved_component_variant_id
+    LEFT JOIN public.grade_threshold_weighting_entries we ON we.id = t.weighting_entry_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    IF v_tok_rel_stage_md5 IS DISTINCT FROM '78cb6c4ee3e145a30c883589bd129b70' THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Unexpected token stage/component/weighting relationship' USING ERRCODE = 'P0001';
+    END IF;
+
+    -- 4. Benchmark groups & members check (must be exact 9709 Paper 1 A-E, approved, members 11/12/13)
+    SELECT count(*)::int INTO v_bad_bench
+    FROM public.grade_threshold_variant_benchmark_groups bg
+    JOIN public.grade_threshold_publications p ON p.id = bg.publication_id
+    JOIN public.subjects s ON s.id = p.subject_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june'
+      AND (
+        s.code <> '9709'
+        OR bg.component_grade NOT IN ('A','B','C','D','E')
+        OR bg.approval_status <> 'approved'
+        OR bg.raw_maximum_mark <> 75
+        OR (SELECT string_agg(cv.component_code, ',' ORDER BY cv.component_code)
+            FROM public.grade_threshold_variant_benchmark_members bm
+            JOIN public.grade_threshold_component_variants cv ON cv.id = bm.component_variant_id
+            WHERE bm.group_id = bg.id) <> '11,12,13'
+      );
+
+    IF v_bad_bench > 0 THEN
+      RAISE EXCEPTION 'Migration 038 pre-reconcile: Unexpected benchmark group/member/approval state (count=%)', v_bad_bench USING ERRCODE = 'P0001';
+    END IF;
+
+    -- 5. Snapshot provenance & benchmarks durably before removing legacy non-deterministic rows
+    INSERT INTO _m038_preserved_import_runs (legacy_id, imported_at)
+    SELECT DISTINCT p.import_run_id, ir.created_at
+    FROM public.grade_threshold_publications p
+    JOIN public.grade_threshold_import_runs ir ON ir.id = p.import_run_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    INSERT INTO _m038_preserved_pub_provenance
+    SELECT p.subject_id, p.id, p.import_run_id, p.official_published_on, p.published_at, p.source_metadata, p.created_at
+    FROM public.grade_threshold_publications p
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june';
+
+    INSERT INTO _m038_preserved_ws_provenance
+    SELECT ws.subject_id, ws.id, ws.source_label, ws.reviewed_by, ws.reviewed_at, ws.source_metadata, ws.created_at
+    FROM public.grade_threshold_weighting_sources ws
+    WHERE ws.document_year = 2026 AND ws.exam_series = 'june';
+
+    INSERT INTO _m038_preserved_grade_a_bench
+    SELECT bg.id, bg.subject_paper_id, bg.approval_status, bg.approved_by, bg.approved_at, bg.approval_notes, bg.created_at
+    FROM public.grade_threshold_variant_benchmark_groups bg
+    JOIN public.grade_threshold_publications p ON p.id = bg.publication_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june' AND bg.component_grade = 'A';
+
+    INSERT INTO _m038_preserved_extra_bench_groups
+    SELECT bg.*
+    FROM public.grade_threshold_variant_benchmark_groups bg
+    JOIN public.grade_threshold_publications p ON p.id = bg.publication_id
+    WHERE p.exam_year = 2026 AND p.exam_series = 'june' AND bg.component_grade <> 'A';
+
+    INSERT INTO _m038_preserved_extra_bench_members (group_id, component_code, created_at)
+    SELECT bm.group_id, cv.component_code, bm.created_at
+    FROM public.grade_threshold_variant_benchmark_members bm
+    JOIN public.grade_threshold_component_variants cv ON cv.id = bm.component_variant_id
+    WHERE bm.group_id IN (SELECT id FROM _m038_preserved_extra_bench_groups);
+
+    -- 6. Remove legacy non-deterministic rows in FK-safe order (retaining original grade_threshold_import_runs)
+    DELETE FROM public.grade_threshold_variant_benchmark_members
+    WHERE group_id IN (SELECT bg.id FROM public.grade_threshold_variant_benchmark_groups bg JOIN public.grade_threshold_publications p ON p.id = bg.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june');
+    DELETE FROM public.grade_threshold_variant_benchmark_groups
+    WHERE publication_id IN (SELECT id FROM public.grade_threshold_publications WHERE exam_year = 2026 AND exam_series = 'june');
+    DELETE FROM public.grade_threshold_combination_tokens
+    WHERE combination_id IN (SELECT c.id FROM public.grade_threshold_combinations c JOIN public.grade_threshold_publications p ON p.id = c.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june');
+    DELETE FROM public.grade_threshold_combination_marks
+    WHERE combination_id IN (SELECT c.id FROM public.grade_threshold_combinations c JOIN public.grade_threshold_publications p ON p.id = c.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june');
+    DELETE FROM public.grade_threshold_combinations
+    WHERE publication_id IN (SELECT id FROM public.grade_threshold_publications WHERE exam_year = 2026 AND exam_series = 'june');
+    DELETE FROM public.grade_threshold_component_marks
+    WHERE component_variant_id IN (SELECT cv.id FROM public.grade_threshold_component_variants cv JOIN public.grade_threshold_publications p ON p.id = cv.publication_id WHERE p.exam_year = 2026 AND p.exam_series = 'june');
+    DELETE FROM public.grade_threshold_component_variants
+    WHERE publication_id IN (SELECT id FROM public.grade_threshold_publications WHERE exam_year = 2026 AND exam_series = 'june');
+
+    ALTER TABLE public.grade_threshold_weighting_entries DISABLE TRIGGER prevent_grade_threshold_weighting_entry_mutation;
+    DELETE FROM public.grade_threshold_weighting_entries
+    WHERE weighting_source_id IN (SELECT id FROM public.grade_threshold_weighting_sources WHERE document_year = 2026 AND exam_series = 'june');
+    ALTER TABLE public.grade_threshold_weighting_entries ENABLE TRIGGER prevent_grade_threshold_weighting_entry_mutation;
+
+    DELETE FROM public.grade_threshold_weighting_sources WHERE document_year = 2026 AND exam_series = 'june';
+    DELETE FROM public.grade_threshold_publications WHERE exam_year = 2026 AND exam_series = 'june';
+  END IF;
+END $$;
+
 -- =============================================================================
 -- SEED: Milestone 5 Complete Durable June 2026 Grade Threshold Catalogue
 --
@@ -5846,5 +6173,92 @@ BEGIN
 END $$;
 
 DROP FUNCTION IF EXISTS pg_temp.run_m5_catalogue_validator();
+
+
+-- ── Post-validator Durable Provenance Linkage & Additional Benchmark Restoration ─
+DO $$
+DECLARE
+  v_reconciled INTEGER;
+BEGIN
+  SELECT count(*)::int INTO v_reconciled FROM _m038_preserved_pub_provenance;
+  IF v_reconciled > 0 THEN
+    -- Link canonical import run durably to retained legacy import run & publications
+    UPDATE public.grade_threshold_import_runs
+    SET aggregate_summary = aggregate_summary || jsonb_build_object(
+      'reconciled_from_import_run_ids', (SELECT jsonb_agg(legacy_id ORDER BY legacy_id) FROM _m038_preserved_import_runs),
+      'reconciled_at', NOW()
+    )
+    WHERE id = '00000000-0000-4000-8000-000000000010'::uuid;
+
+    -- Archive legacy publication provenance durably in source_metadata & preserve published_at
+    UPDATE public.grade_threshold_publications p
+    SET published_at = COALESCE(pp.legacy_published_at, p.published_at),
+        source_metadata = p.source_metadata || jsonb_build_object(
+          'legacy_publication_id', pp.legacy_id,
+          'legacy_import_run_id', pp.legacy_import_run_id,
+          'legacy_official_published_on', pp.legacy_official_published_on,
+          'legacy_published_at', pp.legacy_published_at,
+          'legacy_created_at', pp.legacy_created_at,
+          'legacy_source_metadata', pp.legacy_source_metadata
+        )
+    FROM _m038_preserved_pub_provenance pp
+    WHERE p.subject_id = pp.subject_id
+      AND p.exam_year = 2026 AND p.exam_series = 'june' AND p.revision_number = 1;
+
+    -- Preserve weighting-source reviewer identity/timestamps & archive legacy provenance
+    UPDATE public.grade_threshold_weighting_sources ws
+    SET reviewed_by = COALESCE(wp.reviewed_by, ws.reviewed_by),
+        reviewed_at = COALESCE(wp.reviewed_at, ws.reviewed_at),
+        source_metadata = ws.source_metadata || jsonb_build_object(
+          'legacy_weighting_source_id', wp.legacy_id,
+          'legacy_source_label', wp.legacy_source_label,
+          'legacy_created_at', wp.legacy_created_at,
+          'legacy_source_metadata', wp.legacy_source_metadata
+        )
+    FROM _m038_preserved_ws_provenance wp
+    WHERE ws.subject_id = wp.subject_id
+      AND ws.document_year = 2026 AND ws.exam_series = 'june';
+
+    -- Preserve Grade A benchmark approval provenance
+    UPDATE public.grade_threshold_variant_benchmark_groups bg
+    SET approved_by = COALESCE(ga.approved_by, bg.approved_by),
+        approved_at = COALESCE(ga.approved_at, bg.approved_at),
+        approval_notes = COALESCE(ga.approval_notes, bg.approval_notes) || ' [legacy_group_id=' || ga.legacy_id::text || ']'
+    FROM _m038_preserved_grade_a_bench ga
+    WHERE bg.publication_id = '00000000-0000-4000-8000-000000000023'::uuid
+      AND bg.component_grade = 'A'
+      AND bg.subject_paper_id = ga.subject_paper_id;
+
+    -- Restore preserved additional benchmark groups (grades B-E) & members
+    INSERT INTO public.grade_threshold_variant_benchmark_groups (
+      id, publication_id, subject_paper_id, component_grade, raw_maximum_mark,
+      approval_status, approved_by, approved_at, approval_notes, created_at
+    )
+    SELECT
+      g.id,
+      '00000000-0000-4000-8000-000000000023'::uuid,
+      g.subject_paper_id,
+      g.component_grade,
+      g.raw_maximum_mark,
+      g.approval_status,
+      g.approved_by,
+      g.approved_at,
+      g.approval_notes,
+      g.created_at
+    FROM _m038_preserved_extra_bench_groups g;
+
+    INSERT INTO public.grade_threshold_variant_benchmark_members (
+      group_id, component_variant_id, created_at
+    )
+    SELECT
+      m.group_id,
+      cv.id,
+      m.created_at
+    FROM _m038_preserved_extra_bench_members m
+    JOIN public.grade_threshold_component_variants cv
+      ON cv.publication_id = '00000000-0000-4000-8000-000000000023'::uuid
+     AND cv.component_code = m.component_code;
+  END IF;
+END $$;
 
 COMMIT;

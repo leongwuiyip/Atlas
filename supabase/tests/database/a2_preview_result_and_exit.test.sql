@@ -5,7 +5,7 @@
 BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(57);
+SELECT plan(58);
 
 -- ---------------------------------------------------------------------------
 -- 1. Privilege matrix & direct table write denial
