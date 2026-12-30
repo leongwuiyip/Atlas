@@ -2089,4 +2089,54 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Confirm exit/i }))
     await waitFor(() => expect(mockExitManualA2Preview).toHaveBeenCalledTimes(1))
   })
+
+  it('hydrates DemoDashboardView without mismatch when server render time and client reload time differ', async () => {
+    const [{ renderToString }, { hydrateRoot }] = await Promise.all([
+      import('react-dom/server'),
+      import('react-dom/client'),
+    ])
+    const { DemoDashboardView } = await import('@/components/demo/demo-dashboard-view')
+
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-10T01:00:00.000Z'))
+      const ssrHtml = renderToString(
+        <DemoProvider initialSeedDate="2026-12-10">
+          <DemoDashboardView />
+        </DemoProvider>
+      )
+
+      const container = document.createElement('div')
+      container.innerHTML = ssrHtml
+      document.body.appendChild(container)
+
+      const recoverableErrors: unknown[] = []
+      vi.setSystemTime(new Date('2026-12-10T13:30:00.000Z'))
+
+      let root: ReturnType<typeof hydrateRoot> | null = null
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <DemoProvider initialSeedDate="2026-12-10">
+            <DemoDashboardView />
+          </DemoProvider>,
+          {
+            onRecoverableError: (err) => {
+              recoverableErrors.push(err)
+            },
+          }
+        )
+      })
+
+      expect(recoverableErrors).toEqual([])
+      expect(container.textContent).toContain('Hey, maya_sample')
+
+      await act(async () => {
+        root?.unmount()
+      })
+      container.remove()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

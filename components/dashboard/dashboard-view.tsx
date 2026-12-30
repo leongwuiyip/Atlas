@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { Zap, Flame, TrendingUp, AlertTriangle, AlertCircle, RotateCcw } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -21,7 +21,10 @@ import type { DashboardData, CompleteMissionResult } from '@/lib/actions/dashboa
 import type { UndoMissionResult, ReplaceMissionResult } from '@/types/database'
 import type { Subject, UserSubject } from '@/types'
 
-function greeting(timeZone: string): string {
+const emptySubscribe = () => () => {}
+
+function greeting(timeZone: string, mounted: boolean): string {
+  if (!mounted) return 'Welcome back'
   const h = hourInTimeZone(new Date(), timeZone)
   if (h >= 5 && h < 12) return 'Good morning'
   if (h >= 12 && h < 17) return 'Good afternoon'
@@ -102,6 +105,7 @@ export default function DashboardView({
   })
   const [toasts, setToasts] = useState<XpToast[]>([])
   const [generating, setGenerating] = useState(false)
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
 
   // Sync state when server initialData updates
   if (prevInitialData !== initialData) {
@@ -124,8 +128,8 @@ export default function DashboardView({
   const activeMissions = missions.filter((m) => m.status !== 'skipped')
   const completedToday = activeMissions.filter((m) => m.status === 'completed').length
   const totalMissions  = activeMissions.length
-  const localToday     = dateInTimeZone(new Date(), profile.timezone)
-  const streakActive   = streak.active_today ?? streak.last_date === localToday
+  const localToday     = mounted ? dateInTimeZone(new Date(), profile.timezone) : null
+  const streakActive   = streak.active_today ?? (localToday !== null && streak.last_date === localToday)
   const greetingName   = profile.username || (profile.full_name?.split(' ')[0] ?? 'there')
   const examDateCoverage = getExamDateCoverage(
     subject_readiness.map((subject) => subject.exam_date)
@@ -300,7 +304,7 @@ export default function DashboardView({
               color: 'var(--text-primary)',
             }}
           >
-            {greeting(profile.timezone)}, {greetingName}
+            {greeting(profile.timezone, mounted)}, {greetingName}
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
             {totalMissions > 0

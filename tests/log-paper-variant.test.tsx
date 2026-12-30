@@ -1,7 +1,7 @@
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { LogPaperModal } from '@/components/papers/log-paper-modal'
+import { formatPaperOptionLabel, LogPaperModal } from '@/components/papers/log-paper-modal'
 
 const { logPaper, updatePaper, client } = vi.hoisted(() => {
   const rows: Record<string, unknown[]> = {
@@ -187,6 +187,133 @@ describe('LogPaperModal variant selector', () => {
     expect(logPaper.mock.calls[0][0].questions[0]).toMatchObject({
       marksObtained: 10,
       marksAvailable: 15,
+    })
+  })
+
+  it('normalizes paper option labels across no suffix, single suffix, repeated suffixes, mixed case, whitespace, inner parentheses, and A2', async () => {
+    expect(formatPaperOptionLabel(2, 'AS Level Structured Questions', 'as')).toBe(
+      'P2: AS Level Structured Questions (AS)'
+    )
+    expect(formatPaperOptionLabel(1, 'Multiple Choice (AS)', 'as')).toBe('P1: Multiple Choice (AS)')
+    expect(formatPaperOptionLabel(1, 'Multiple Choice (AS) (AS)', 'as')).toBe(
+      'P1: Multiple Choice (AS)'
+    )
+    expect(formatPaperOptionLabel(1, 'Multiple Choice (as)  (AS)  ', 'as')).toBe(
+      'P1: Multiple Choice (AS)'
+    )
+    expect(formatPaperOptionLabel(4, 'A Level Structured Questions', 'a2')).toBe(
+      'P4: A Level Structured Questions (A2)'
+    )
+    expect(formatPaperOptionLabel(4, 'A Level Structured Questions (a2) (A2) ', 'a2')).toBe(
+      'P4: A Level Structured Questions (A2)'
+    )
+    expect(
+      formatPaperOptionLabel(3, 'Advanced Practical Skills (Core Lab) (AS)', 'as')
+    ).toBe('P3: Advanced Practical Skills (Core Lab) (AS)')
+    expect(formatPaperOptionLabel(1, 'Multiple Choice (AS)', 'a2')).toBe('P1: Multiple Choice (A2)')
+
+    render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
+    await waitForStep1Ready()
+
+    expect((screen.getByLabelText('Subject') as HTMLSelectElement).className).toContain('logger-select')
+    expect((screen.getByLabelText('Paper') as HTMLSelectElement).className).toContain('logger-select')
+    expect((screen.getByLabelText('Variant') as HTMLSelectElement).className).toContain('logger-select')
+  })
+
+  it('renders normalized Chemistry and Physics Paper options in the dropdown even with duplicated source-name fixtures in create and edit modes', async () => {
+    const demoCatalogue = {
+      subjects: [
+        { id: 'demo-9701', name: 'Chemistry', code: '9701', color_hex: '#10b981', icon: 'FlaskConical' },
+        { id: 'demo-9702', name: 'Physics', code: '9702', color_hex: '#3b82f6', icon: 'Zap' },
+      ],
+      enrollments: [
+        { id: 'enr-9701', subject_id: 'demo-9701', study_route: 'staged', current_stage: 'a2' },
+        { id: 'enr-9702', subject_id: 'demo-9702', study_route: 'staged', current_stage: 'as' },
+      ],
+      papersBySubject: {
+        'demo-9701': [
+          { id: 'ch-p1', name: 'Multiple Choice (AS) (as) ', paper_number: 1, default_stage: 'as' },
+          { id: 'ch-p2', name: 'AS Level Structured Questions', paper_number: 2, default_stage: 'as' },
+          { id: 'ch-p4', name: 'A Level Structured Questions (a2) (A2)', paper_number: 4, default_stage: 'a2' },
+        ],
+        'demo-9702': [
+          { id: 'ph-p1', name: 'Multiple Choice (AS)', paper_number: 1, default_stage: 'as' },
+          { id: 'ph-p3', name: 'Practical Skills (Lab) (AS) (AS)', paper_number: 3, default_stage: 'as' },
+        ],
+      },
+      selectionsBySubject: {
+        'demo-9701': [
+          { subject_paper_id: 'ch-p1', paper_number: 1, stage: 'as' },
+          { subject_paper_id: 'ch-p2', paper_number: 2, stage: 'as' },
+          { subject_paper_id: 'ch-p4', paper_number: 4, stage: 'a2' },
+        ],
+        'demo-9702': [
+          { subject_paper_id: 'ph-p1', paper_number: 1, stage: 'as' },
+          { subject_paper_id: 'ph-p3', paper_number: 3, stage: 'as' },
+        ],
+      },
+      chaptersBySubject: { 'demo-9701': [], 'demo-9702': [] },
+      chapterPapersBySubject: { 'demo-9701': [], 'demo-9702': [] },
+    }
+
+    const createRender = render(
+      <LogPaperModal
+        timeZone="UTC"
+        preferredSubjectId="demo-9701"
+        demoMode
+        demoCatalogue={demoCatalogue as never}
+        onSubmitDemo={vi.fn().mockResolvedValue({})}
+        onClose={vi.fn()}
+      />
+    )
+    await waitForStep1Ready()
+
+    const chemPaperSelect = screen.getByLabelText('Paper') as HTMLSelectElement
+    expect(Array.from(chemPaperSelect.options).map(o => o.text)).toEqual([
+      'P1: Multiple Choice (AS)',
+      'P2: AS Level Structured Questions (AS)',
+      'P4: A Level Structured Questions (A2)',
+    ])
+
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'demo-9702' } })
+    await waitFor(() => {
+      const physPaperSelect = screen.getByLabelText('Paper') as HTMLSelectElement
+      expect(Array.from(physPaperSelect.options).map(o => o.text)).toEqual([
+        'P1: Multiple Choice (AS)',
+        'P3: Practical Skills (Lab) (AS)',
+      ])
+    })
+    createRender.unmount()
+
+    render(
+      <LogPaperModal
+        timeZone="UTC"
+        existingPaperId="demo-paper-chem-1"
+        existingPaper={{
+          subjectId: 'demo-9701',
+          subjectPaperId: 'ch-p1',
+          paperNumber: 1,
+          variant: 1,
+          session: 'may_jun',
+          year: 2025,
+          attemptedAt: '2026-12-10',
+          timeTakenMins: 60,
+          notes: '',
+          stage: 'as',
+        }}
+        demoMode
+        demoCatalogue={demoCatalogue as never}
+        onSubmitDemo={vi.fn().mockResolvedValue({})}
+        onClose={vi.fn()}
+      />
+    )
+    const editPaperSelect = (await screen.findByLabelText('Paper')) as HTMLSelectElement
+    await waitFor(() => {
+      expect(Array.from(editPaperSelect.options).map(o => o.text)).toEqual([
+        'P1: Multiple Choice (AS)',
+        'P2: AS Level Structured Questions (AS)',
+        'P4: A Level Structured Questions (A2)',
+      ])
     })
   })
 })

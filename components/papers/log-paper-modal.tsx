@@ -201,6 +201,16 @@ export function filterChaptersForPaper<T extends ChapterOption>(
   return list
 }
 
+export function formatPaperOptionLabel(
+  paperNumber: number,
+  name: string,
+  stage?: string | null
+): string {
+  const stageLabel = (stage || 'as').toUpperCase()
+  const baseName = name.replace(/(?:\s*\((?:as|a2)\))+\s*$/i, '').trim()
+  return `P${paperNumber}: ${baseName} (${stageLabel})`
+}
+
 // ── Modal ──────────────────────────────────────────────────────────────────
 export function LogPaperModal({
   onSuccess,
@@ -785,7 +795,7 @@ export function LogPaperModal({
             <div>
               <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Subject</label>
               <select
-                className="input"
+                className="input logger-select"
                 aria-label="Subject"
                 value={subjectId}
                 disabled={isEditing}
@@ -844,7 +854,7 @@ export function LogPaperModal({
               {isMVP ? (
                   <select
                     id="log-paper-select"
-                    className="input"
+                    className="input logger-select"
                     aria-label="Paper"
                     value={subjectPaperId || ''}
                     disabled={subjectPapers.length === 0}
@@ -862,12 +872,12 @@ export function LogPaperModal({
                     {subjectPapers.length === 0 && <option value="">No papers available</option>}
                     {subjectPapers.map(sp => (
                       <option key={sp.id} value={sp.id}>
-                        P{sp.paper_number}: {sp.name} ({(sp.stage || 'as').toUpperCase()})
+                        {formatPaperOptionLabel(sp.paper_number, sp.name, sp.stage)}
                       </option>
                     ))}
                   </select>
                 ) : (
-                  <select id="log-paper-select" aria-label="Paper" className="input" value={paperNumber} onChange={e => setPaperNumber(parseInt(e.target.value))} style={{ width: '100%' }}>
+                  <select id="log-paper-select" aria-label="Paper" className="input logger-select" value={paperNumber} onChange={e => setPaperNumber(parseInt(e.target.value))} style={{ width: '100%' }}>
                     {[1,2,3,4,5,6].map(n => <option key={n} value={n}>Paper {n}</option>)}
                   </select>
                 )}
@@ -877,7 +887,7 @@ export function LogPaperModal({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
                 <label htmlFor="log-paper-variant" style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Variant</label>
-                <select id="log-paper-variant" aria-label="Variant" className="input" value={variant} onChange={e => setVariant(parseInt(e.target.value))} style={{ width: '100%' }}>
+                <select id="log-paper-variant" aria-label="Variant" className="input logger-select" value={variant} onChange={e => setVariant(parseInt(e.target.value))} style={{ width: '100%' }}>
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => <option key={n} value={n}>Variant {n}</option>)}
                 </select>
               </div>
