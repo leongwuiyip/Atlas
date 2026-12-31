@@ -19,6 +19,7 @@ import type {
   A2TransitionInput,
   NotesStatus,
   PaperSelectionInput,
+  SaveManualA2PreviewAsResultInput,
   StudyRoute,
   Subject,
   SubjectPaperSelection,
@@ -65,6 +66,13 @@ interface SubjectDetailViewProps {
   onTransitionA2Demo?: (
     input: Omit<A2TransitionInput, 'userSubjectId'>
   ) => Promise<{ success?: boolean; error?: string }> | { success?: boolean; error?: string }
+  onSaveAsResultDemo?: (
+    input: Omit<SaveManualA2PreviewAsResultInput, 'userSubjectId'>
+  ) => Promise<{ result?: SubjectStageResult; error?: string }> | { result?: SubjectStageResult; error?: string }
+  onDeleteAsResultDemo?: (
+    resultId: string
+  ) => Promise<{ deletedId?: string; error?: string }> | { deletedId?: string; error?: string }
+  onExitA2PreviewDemo?: () => Promise<{ error?: string }> | { error?: string }
   onUpdateChapterNotesDemo?: (
     chapterId: string,
     status: NotesStatus
@@ -85,6 +93,9 @@ export default function SubjectDetailView({
   onUpdateExamDateDemo,
   onConfigureRouteDemo,
   onTransitionA2Demo,
+  onSaveAsResultDemo,
+  onDeleteAsResultDemo,
+  onExitA2PreviewDemo,
   onUpdateChapterNotesDemo,
   onUpdateChapterConfidenceDemo,
   onRestoreDemo,
@@ -284,6 +295,9 @@ export default function SubjectDetailView({
             readinessDisclosure={readinessDisclosure}
             onConfigureRouteDemo={onConfigureRouteDemo}
             onTransitionA2Demo={onTransitionA2Demo}
+            onSaveAsResultDemo={onSaveAsResultDemo}
+            onDeleteAsResultDemo={onDeleteAsResultDemo}
+            onExitA2PreviewDemo={onExitA2PreviewDemo}
           />
         </div>
       </div>

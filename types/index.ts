@@ -87,6 +87,27 @@ export interface A2TransitionInput {
   paperSelections?: PaperSelectionInput[]
 }
 
+export interface SaveManualA2PreviewAsResultInput {
+  userSubjectId: string
+  resultId?: string | null
+  scoreObtained: number
+  scoreMaximum: number
+  examSeries: import('./database').PaperSession
+  examYear: number
+  carryForward?: boolean
+}
+
+export interface DeleteManualA2PreviewAsResultInput {
+  userSubjectId: string
+  resultId: string
+}
+
+export interface EligibleCarryForwardSitting {
+  examSeries: import('./database').PaperSession
+  examYear: number
+  maximumMark: number
+}
+
 export interface SubjectWithStageReadiness {
   user_subject_id?: string
   subject_id: string

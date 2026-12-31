@@ -21,6 +21,7 @@ import type {
   A2TransitionInput,
   PaperSelectionInput,
   PaperWithSubject,
+  SaveManualA2PreviewAsResultInput,
   StudyRoute,
   SubjectStage,
   SubjectStageResult,
@@ -961,7 +962,7 @@ function validateDemoFullPaperInput(
     input.variant !== undefined &&
     (!Number.isInteger(input.variant) || !DEMO_PAPER_VARIANTS.includes(input.variant as DemoPaperVariant))
   ) {
-    return { error: 'Paper variant must be 1, 2, or 3.' }
+    return { error: 'Paper variant must be an integer from 1 to 9.' }
   }
 
   const codeValidation = validateDemoPaperCode({
@@ -1835,6 +1836,246 @@ export function demoTransitionToA2(
     ...state,
     subjectEnrollments: nextEnrollments,
     stageResults: nextStageResults,
+    practiceSessions: recomputeSubjectPracticeEligibility(state, subjectId, nextEnrollments),
+  }
+
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState }
+}
+
+export function demoSaveManualA2PreviewAsResult(
+  state: DemoState,
+  subjectId: string,
+  input: Omit<SaveManualA2PreviewAsResultInput, 'userSubjectId'>
+): { nextState: DemoState; result?: SubjectStageResult; error?: string } {
+  const existing = state.subjectEnrollments[subjectId]
+  if (!existing || existing.is_archived) {
+    return { nextState: state, error: 'Selected subject is not active in this demo.' }
+  }
+  if (
+    existing.study_route !== 'staged' ||
+    existing.current_stage !== 'a2' ||
+    existing.a2_unlock_method !== 'manual'
+  ) {
+    return {
+      nextState: state,
+      error: 'Actual AS results can only be saved while in manual A2 preview.',
+    }
+  }
+  if (
+    !Number.isInteger(input.scoreObtained) ||
+    !Number.isInteger(input.scoreMaximum) ||
+    input.scoreObtained < 0 ||
+    input.scoreMaximum <= 0 ||
+    input.scoreMaximum > 32767 ||
+    input.scoreObtained > input.scoreMaximum
+  ) {
+    return {
+      nextState: state,
+      error: 'Enter whole-number marks where obtained is between 0 and maximum.',
+    }
+  }
+  if (
+    !Number.isInteger(input.examYear) ||
+    input.examYear < 1990 ||
+    input.examYear > 2100
+  ) {
+    return { nextState: state, error: 'Exam year must be between 1990 and 2100.' }
+  }
+
+  const bundles = buildDemoCatalogue(state.seedDate, state.subjectEnrollments)
+  const bundle = bundles.find((b) => b.subject.id === subjectId)
+  if (!bundle) {
+    return { nextState: state, error: 'Selected subject is not active in this demo.' }
+  }
+
+  const nowIso = `${state.seedDate}T12:00:00.000Z`
+  const carryForward = Boolean(input.carryForward)
+  let nextRecord: SubjectStageResult
+  let nextStageResults: SubjectStageResult[]
+
+  if (input.resultId) {
+    const targetIdx = state.stageResults.findIndex(
+      (r) =>
+        r.id === input.resultId &&
+        r.user_subject_id === bundle.enrollment.id &&
+        r.stage === 'as' &&
+        r.result_type === 'actual'
+    )
+    if (targetIdx < 0) {
+      return { nextState: state, error: 'Recorded actual AS result not found.' }
+    }
+    const duplicate = state.stageResults.some(
+      (r) =>
+        r.id !== input.resultId &&
+        r.user_subject_id === bundle.enrollment.id &&
+        r.stage === 'as' &&
+        r.result_type === 'actual' &&
+        r.exam_series === input.examSeries &&
+        r.exam_year === input.examYear
+    )
+    if (duplicate) {
+      return {
+        nextState: state,
+        error: 'An actual AS result for that sitting already exists.',
+      }
+    }
+    nextRecord = {
+      ...state.stageResults[targetIdx],
+      score_obtained: input.scoreObtained,
+      score_maximum: input.scoreMaximum,
+      exam_series: input.examSeries,
+      exam_year: input.examYear,
+      carry_forward: carryForward,
+      updated_at: nowIso,
+    }
+    nextStageResults = state.stageResults.map((r, i) => (i === targetIdx ? nextRecord : r))
+  } else {
+    const existingIdx = state.stageResults.findIndex(
+      (r) =>
+        r.user_subject_id === bundle.enrollment.id &&
+        r.stage === 'as' &&
+        r.result_type === 'actual' &&
+        r.exam_series === input.examSeries &&
+        r.exam_year === input.examYear
+    )
+    nextRecord = {
+      id: existingIdx >= 0 ? state.stageResults[existingIdx].id : makeId('demo-ssr'),
+      user_subject_id: bundle.enrollment.id,
+      stage: 'as',
+      result_type: 'actual',
+      score_obtained: input.scoreObtained,
+      score_maximum: input.scoreMaximum,
+      exam_series: input.examSeries,
+      exam_year: input.examYear,
+      carry_forward: carryForward,
+      created_at: existingIdx >= 0 ? state.stageResults[existingIdx].created_at : nowIso,
+      updated_at: nowIso,
+    }
+    nextStageResults =
+      existingIdx >= 0
+        ? state.stageResults.map((r, i) => (i === existingIdx ? nextRecord : r))
+        : [nextRecord, ...state.stageResults]
+  }
+
+  const nextState: DemoState = {
+    ...state,
+    stageResults: nextStageResults,
+  }
+
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState, result: nextRecord }
+}
+
+export function demoDeleteManualA2PreviewAsResult(
+  state: DemoState,
+  subjectId: string,
+  resultId: string
+): { nextState: DemoState; deletedId?: string; error?: string } {
+  const existing = state.subjectEnrollments[subjectId]
+  if (!existing || existing.is_archived) {
+    return { nextState: state, error: 'Selected subject is not active in this demo.' }
+  }
+  if (
+    existing.study_route !== 'staged' ||
+    existing.current_stage !== 'a2' ||
+    existing.a2_unlock_method !== 'manual'
+  ) {
+    return {
+      nextState: state,
+      error: 'Actual AS results can only be deleted while in manual A2 preview.',
+    }
+  }
+
+  const bundles = buildDemoCatalogue(state.seedDate, state.subjectEnrollments)
+  const bundle = bundles.find((b) => b.subject.id === subjectId)
+  if (!bundle) {
+    return { nextState: state, error: 'Selected subject is not active in this demo.' }
+  }
+
+  const targetExists = state.stageResults.some(
+    (r) =>
+      r.id === resultId &&
+      r.user_subject_id === bundle.enrollment.id &&
+      r.stage === 'as' &&
+      r.result_type === 'actual'
+  )
+  if (!targetExists) {
+    return { nextState: state, error: 'Recorded actual AS result not found.' }
+  }
+
+  const nextState: DemoState = {
+    ...state,
+    stageResults: state.stageResults.filter((r) => r.id !== resultId),
+  }
+
+  const check = validateDemoStateForPersistence(nextState)
+  if (!check.ok) {
+    return { nextState: state, error: check.error }
+  }
+
+  return { nextState, deletedId: resultId }
+}
+
+export function demoExitManualA2Preview(
+  state: DemoState,
+  subjectId: string
+): { nextState: DemoState; error?: string } {
+  const existing = state.subjectEnrollments[subjectId]
+  if (!existing || existing.is_archived) {
+    return { nextState: state, error: 'Selected subject is not active in this demo.' }
+  }
+  if (
+    existing.study_route !== 'staged' ||
+    existing.current_stage !== 'a2' ||
+    existing.a2_unlock_method !== 'manual'
+  ) {
+    return {
+      nextState: state,
+      error: 'Only manual A2 preview can be exited.',
+    }
+  }
+
+  const bundles = buildDemoCatalogue(state.seedDate, state.subjectEnrollments)
+  const bundle = bundles.find((b) => b.subject.id === subjectId)
+  if (!bundle) {
+    return { nextState: state, error: 'Selected subject is not active in this demo.' }
+  }
+
+  const hasActualResult = state.stageResults.some(
+    (r) =>
+      r.user_subject_id === bundle.enrollment.id &&
+      r.stage === 'as' &&
+      r.result_type === 'actual'
+  )
+  if (hasActualResult) {
+    return {
+      nextState: state,
+      error: 'Delete recorded actual AS results before exiting A2 preview.',
+    }
+  }
+
+  const nextEnrollments: Record<string, DemoSubjectEnrollmentState> = {
+    ...state.subjectEnrollments,
+    [subjectId]: {
+      ...existing,
+      current_stage: 'as',
+      a2_unlocked_at: null,
+      a2_unlock_method: null,
+    },
+  }
+
+  const nextState: DemoState = {
+    ...state,
+    subjectEnrollments: nextEnrollments,
     practiceSessions: recomputeSubjectPracticeEligibility(state, subjectId, nextEnrollments),
   }
 

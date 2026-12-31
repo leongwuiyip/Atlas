@@ -201,6 +201,16 @@ export function filterChaptersForPaper<T extends ChapterOption>(
   return list
 }
 
+export function formatPaperOptionLabel(
+  paperNumber: number,
+  name: string,
+  stage?: string | null
+): string {
+  const stageLabel = (stage || 'as').toUpperCase()
+  const baseName = name.replace(/(?:\s*\((?:as|a2)\))+\s*$/i, '').trim()
+  return `P${paperNumber}: ${baseName} (${stageLabel})`
+}
+
 // ── Modal ──────────────────────────────────────────────────────────────────
 export function LogPaperModal({
   onSuccess,
@@ -487,10 +497,12 @@ export function LogPaperModal({
           client
             .from('chapter_papers')
             .select('chapter_id, subject_paper_id'),
-          client
-            .from('subject_paper_selections')
-            .select('subject_paper_id, paper_number, stage, component_name')
-            .eq('user_subject_id', activeEnrollment?.id ?? ''),
+          activeEnrollment?.id
+            ? client
+                .from('subject_paper_selections')
+                .select('subject_paper_id, paper_number, stage, component_name')
+                .eq('user_subject_id', activeEnrollment.id)
+            : Promise.resolve({ data: [] as RawPaperSelection[], error: null }),
         ])
 
         if (!isCurrent || seq !== optionsSeqRef.current) return
@@ -596,16 +608,20 @@ export function LogPaperModal({
 
   // Preserve maximum-mark drafts while editing; validate before saving.
   const updateQuestion = (index: number, field: keyof QuestionInput, raw: string | number | null) => {
+    if (submitError) setSubmitError('')
     const updated = [...questions]
     if (field === 'marksAvailable') {
       updated[index] = { ...updated[index], marksAvailable: String(raw ?? '') }
     } else if (field === 'marksObtained') {
-      let val = parseInt(String(raw))
-      if (isNaN(val) || val < 0) val = 0
-      if (validMaximum(updated[index].marksAvailable) && val > Number(updated[index].marksAvailable)) {
-        val = Number(updated[index].marksAvailable)
-      }
-      updated[index] = { ...updated[index], [field]: val }
+      const trimmed = String(raw ?? '').trim()
+      const parsed = trimmed === '' ? 0 : Number(trimmed)
+      const val =
+        Number.isInteger(parsed) && parsed >= 0
+          ? parsed
+          : Number.isFinite(parsed) && parsed >= 0
+          ? Math.floor(parsed)
+          : 0
+      updated[index] = { ...updated[index], marksObtained: val }
     } else {
       updated[index] = { ...updated[index], [field]: raw }
     }
@@ -779,7 +795,7 @@ export function LogPaperModal({
             <div>
               <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Subject</label>
               <select
-                className="input"
+                className="input logger-select"
                 aria-label="Subject"
                 value={subjectId}
                 disabled={isEditing}
@@ -834,10 +850,11 @@ export function LogPaperModal({
 
             {/* Paper Selector */}
             <div>
-              <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Paper</label>
+              <label htmlFor="log-paper-select" style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Paper</label>
               {isMVP ? (
                   <select
-                    className="input"
+                    id="log-paper-select"
+                    className="input logger-select"
                     aria-label="Paper"
                     value={subjectPaperId || ''}
                     disabled={subjectPapers.length === 0}
@@ -855,12 +872,12 @@ export function LogPaperModal({
                     {subjectPapers.length === 0 && <option value="">No papers available</option>}
                     {subjectPapers.map(sp => (
                       <option key={sp.id} value={sp.id}>
-                        P{sp.paper_number}: {sp.name} ({(sp.stage || 'as').toUpperCase()})
+                        {formatPaperOptionLabel(sp.paper_number, sp.name, sp.stage)}
                       </option>
                     ))}
                   </select>
                 ) : (
-                  <select className="input" aria-label="Paper" value={paperNumber} onChange={e => setPaperNumber(parseInt(e.target.value))} style={{ width: '100%' }}>
+                  <select id="log-paper-select" aria-label="Paper" className="input logger-select" value={paperNumber} onChange={e => setPaperNumber(parseInt(e.target.value))} style={{ width: '100%' }}>
                     {[1,2,3,4,5,6].map(n => <option key={n} value={n}>Paper {n}</option>)}
                   </select>
                 )}
@@ -869,9 +886,9 @@ export function LogPaperModal({
             {/* Variant / Year */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
-                <label style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Variant</label>
-                <select className="input" aria-label="Variant" value={variant} onChange={e => setVariant(parseInt(e.target.value))} style={{ width: '100%' }}>
-                  {[1,2,3].map(n => <option key={n} value={n}>Variant {n}</option>)}
+                <label htmlFor="log-paper-variant" style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Variant</label>
+                <select id="log-paper-variant" aria-label="Variant" className="input logger-select" value={variant} onChange={e => setVariant(parseInt(e.target.value))} style={{ width: '100%' }}>
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => <option key={n} value={n}>Variant {n}</option>)}
                 </select>
               </div>
               <div>
@@ -1003,10 +1020,12 @@ export function LogPaperModal({
                       ))}
                     </select>
 
-                    <input type="number" className="input paper-question-got" min={0} max={maximumInvalid ? undefined : Number(q.marksAvailable)}
+                    <input type="number" className="input paper-question-got" min={0}
                       value={q.marksObtained === 0 ? '' : q.marksObtained} placeholder="0"
                       onChange={e => updateQuestion(i, 'marksObtained', e.target.value)}
                       aria-label={`Question ${i + 1} marks obtained`}
+                      aria-invalid={overMax}
+                      aria-describedby={overMax ? `paper-question-${i}-got-error` : undefined}
                       style={{ height: 44, minHeight: 44, padding: '0 4px', textAlign: 'center', fontSize: '0.8125rem', borderColor: overMax ? 'var(--danger)' : undefined }} />
 
                     <div className="paper-question-slash" style={{ color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.75rem' }}>/</div>
@@ -1027,6 +1046,11 @@ export function LogPaperModal({
                     {maximumInvalid && (
                       <p id={`paper-question-${i}-max-error`} style={{ gridColumn: '1 / -1', margin: 0, fontSize: '0.75rem', color: 'var(--danger)' }}>
                         Q{i + 1}: enter a whole-number maximum of at least 1 mark.
+                      </p>
+                    )}
+                    {overMax && (
+                      <p id={`paper-question-${i}-got-error`} style={{ gridColumn: '1 / -1', margin: 0, fontSize: '0.75rem', color: 'var(--danger)' }}>
+                        Q{i + 1}: marks obtained ({q.marksObtained}) exceeds max marks ({q.marksAvailable}).
                       </p>
                     )}
                   </div>

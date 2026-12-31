@@ -46,10 +46,10 @@ describe('Release Notification UI Component', () => {
     store.clear()
   })
 
-  it('renders v1.3.7 notice for user upgrading from v1.3.6 and records dismissal', async () => {
-    // 1. Set atlas_last_seen_release_version to 1.3.6
-    window.localStorage.setItem(STORAGE_KEY_LAST_SEEN_RELEASE, '1.3.6')
-    expect(window.localStorage.getItem(STORAGE_KEY_LAST_SEEN_RELEASE)).toBe('1.3.6')
+  it('renders v1.4.0 notice for user upgrading from v1.3.4 and records dismissal', async () => {
+    // 1. Set atlas_last_seen_release_version to 1.3.4
+    window.localStorage.setItem(STORAGE_KEY_LAST_SEEN_RELEASE, '1.3.4')
+    expect(window.localStorage.getItem(STORAGE_KEY_LAST_SEEN_RELEASE)).toBe('1.3.4')
 
     // 2. Render WhatsNewModal
     render(<WhatsNewModal />)
@@ -62,18 +62,30 @@ describe('Release Notification UI Component', () => {
     })
     expect(dialog).toBeDefined()
 
-    // 4. Verify Badge v1.3.7
+    // 4. Verify Badge v1.4.0
     const badge = screen.getByText(`v${CURRENT_RELEASE.version}`)
     expect(badge).toBeDefined()
-    expect(badge.textContent).toBe('v1.3.7')
+    expect(badge.textContent).toBe('v1.4.0')
 
-    // 5. Verify Title
+    // 5. Verify Title Target-Grade Marks Planner
     const title = screen.getByText(CURRENT_RELEASE.title)
     expect(title).toBeDefined()
-    expect(title.textContent).toBe('Study Routes, Subject Setup & Paper Editing in Demo')
+    expect(title.textContent).toBe('Target-Grade Marks Planner')
 
-    // 6. Verify all three exact highlights
-    for (const highlight of CURRENT_RELEASE.changes) {
+    // 6. Verify all expected highlights
+    const expectedHighlights = [
+      'Paper-by-paper target marks derived from verified official Cambridge threshold and weighting evidence.',
+      'Exact-variant targets for known papers, alongside clearly disclosed Atlas variant estimates.',
+      'Full-paper performance comparisons, recency-weighted planning, safety margins, and staged A* contribution handling.',
+      'Fail-closed reliability: unavailable routes, unweighted combinations, or missing threshold data fail safe without guessing.',
+      'Predicted grades isolate verified full-paper attempts and strictly exclude standalone question practice.',
+      'Manual A2 Preview actual-AS result recording, editing, and explicit preview exit workflow.',
+      'Fixed official Score Maximum for matched carry-forward sittings.',
+      'Combined-mark and rolling-grade estimates derived from user-recorded carried AS results.',
+      'Full-paper logger support for variants 1–9, including Zone 5 component codes 35 and 65.',
+    ]
+
+    for (const highlight of expectedHighlights) {
       expect(screen.getByText(highlight)).toBeDefined()
     }
 
@@ -83,8 +95,8 @@ describe('Release Notification UI Component', () => {
       fireEvent.click(dismissButton)
     })
 
-    // 8. Confirm that 1.3.7 is stored as the last-seen release
-    expect(window.localStorage.getItem(STORAGE_KEY_LAST_SEEN_RELEASE)).toBe('1.3.7')
+    // 8. Confirm that 1.4.0 is stored as the last-seen release
+    expect(window.localStorage.getItem(STORAGE_KEY_LAST_SEEN_RELEASE)).toBe('1.4.0')
 
     // 9. Confirm dialog is dismissed
     await waitFor(() => {
@@ -92,8 +104,8 @@ describe('Release Notification UI Component', () => {
     })
   })
 
-  it('does not open dialog when user has already dismissed v1.3.7', async () => {
-    window.localStorage.setItem(STORAGE_KEY_LAST_SEEN_RELEASE, '1.3.7')
+  it('does not open dialog when user has already dismissed v1.4.0', async () => {
+    window.localStorage.setItem(STORAGE_KEY_LAST_SEEN_RELEASE, '1.4.0')
     render(<WhatsNewModal />)
 
     // Wait short period to ensure setTimeout(0) resolves

@@ -48,9 +48,29 @@ vi.mock('@/lib/actions/subjects', () => ({
 
 const mockConfigureSubjectRoute = vi.fn().mockResolvedValue({})
 const mockTransitionToA2 = vi.fn().mockResolvedValue({})
+const mockSaveManualA2PreviewAsResult = vi.fn().mockResolvedValue({
+  result: {
+    id: 'prod-ssr-1',
+    user_subject_id: 'prod-us-1',
+    stage: 'as',
+    result_type: 'actual',
+    score_obtained: 88,
+    score_maximum: 100,
+    exam_series: 'may_jun',
+    exam_year: 2026,
+    carry_forward: false,
+    created_at: '2026-12-10T00:00:00.000Z',
+    updated_at: '2026-12-10T00:00:00.000Z',
+  },
+})
+const mockDeleteManualA2PreviewAsResult = vi.fn().mockResolvedValue({ deletedId: 'prod-ssr-1' })
+const mockExitManualA2Preview = vi.fn().mockResolvedValue({})
 vi.mock('@/lib/actions/route', () => ({
   configureSubjectRoute: (...args: unknown[]) => mockConfigureSubjectRoute(...args),
   transitionToA2: (...args: unknown[]) => mockTransitionToA2(...args),
+  saveManualA2PreviewAsResult: (...args: unknown[]) => mockSaveManualA2PreviewAsResult(...args),
+  deleteManualA2PreviewAsResult: (...args: unknown[]) => mockDeleteManualA2PreviewAsResult(...args),
+  exitManualA2Preview: (...args: unknown[]) => mockExitManualA2Preview(...args),
 }))
 
 const mockCreatePracticeSession = vi.fn().mockResolvedValue({ data: null })
@@ -871,8 +891,8 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     // Changing Year, Session, and Variant updates Paper Code Preview immediately
     fireEvent.change(yearInput, { target: { value: '2023' } })
     fireEvent.click(within(dlg).getByRole('button', { name: 'May/Jun' }))
-    fireEvent.change(variantSel, { target: { value: '3' } })
-    expect(within(dlg).getByText('9709/13/May/Jun/23')).toBeTruthy()
+    fireEvent.change(variantSel, { target: { value: '5' } })
+    expect(within(dlg).getByText('9709/15/May/Jun/23')).toBeTruthy()
 
     // Switching subject to Physics (9702) filters out locked A2 papers (only P1, P2, P3 AS available)
     fireEvent.change(subjectSel, { target: { value: 'demo-subj-9702' } })
@@ -883,7 +903,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
         'demo-sp-9702-p3',
       ])
     })
-    expect(within(dlg).getByText('9702/13/May/Jun/23')).toBeTruthy()
+    expect(within(dlg).getByText('9702/15/May/Jun/23')).toBeTruthy()
 
     // Advance to Step 2 (Question Breakdown)
     fireEvent.click(nextBtn)
@@ -911,7 +931,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       () => {
         expect(screen.queryByRole('dialog')).toBeNull()
         expect(screen.getByRole('tab', { name: /^Full papers$/i })).toBeTruthy()
-        expect(screen.getByText('9702/13/M/J/23')).toBeTruthy()
+        expect(screen.getByText('9702/15/M/J/23')).toBeTruthy()
       },
       { timeout: 3000 }
     )
@@ -1266,6 +1286,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
 
     const nextBtn = within(editDialog).getByRole('button', { name: /Next → Add Questions/i }) as HTMLButtonElement
     await waitFor(() => expect(nextBtn.disabled).toBe(false))
+    fireEvent.change(within(editDialog).getByLabelText(/^Variant$/i), { target: { value: '9' } })
     fireEvent.click(nextBtn)
 
     const qNumInputs = await within(editDialog).findAllByLabelText(/Question \d+ number/i) as HTMLInputElement[]
@@ -1286,6 +1307,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       if (alert) throw new Error(`Unexpected alert: ${alert.textContent}`)
       expect(within(editDialog).getByText(/Changes Saved!/i)).toBeTruthy()
     })
+    expect(loadDemoState().state.papers.find((p) => p.id === 'demo-paper-3')?.paper_code).toBe('9702/29/M/J/24')
     const updatedPaperQuestions = loadDemoState().state.paperQuestions.filter(
       (q) => q.paper_id === 'demo-paper-3'
     )
@@ -1311,7 +1333,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     await waitFor(() => {
       expect(screen.getByText('86 / 100')).toBeTruthy()
       expect(screen.getByText('(86.0%)')).toBeTruthy()
-      expect(screen.getByText('Official Actual')).toBeTruthy()
+      expect(screen.getByText('User-Recorded Actual')).toBeTruthy()
       expect(screen.getByText('Carried Forward')).toBeTruthy()
     })
     unmount()
@@ -1809,5 +1831,314 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     const mathLink = await screen.findByRole('link', { name: /Mathematics/i })
     fireEvent.click(mathLink)
     expect(window.location.search).toBe('?subject=demo-subj-9709')
+  })
+
+  it('supports manual A2 preview unlock, AS result record/edit/delete, and exit in DemoSubjectDetailView with persistence and zero hosted calls', async () => {
+    const first = render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoSubjectDetailView subjectId="demo-subj-9702" />
+      </DemoProvider>
+    )
+
+    // 1. Early/manual A2 unlock without a result
+    const skipTourBtn = await screen.findByRole('button', { name: /^Skip$/i })
+    fireEvent.click(skipTourBtn)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    fireEvent.click(await screen.findByRole('button', { name: /Unlock A2/i }))
+    const a2Dialog = await screen.findByRole('dialog', { name: /Unlock A2 Content/i })
+    fireEvent.click(within(a2Dialog).getByRole('button', { name: /Early Unlock \/ Preview A2/i }))
+    fireEvent.click(await within(a2Dialog).findByRole('button', { name: /Unlock Now/i }))
+
+    expect(await screen.findByRole('button', { name: /Record actual AS result/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Exit A2 preview/i })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Unlock A2 Content/i })).toBeNull())
+
+    // 2. Record actual AS result
+    fireEvent.click(screen.getByRole('button', { name: /Record actual AS result/i }))
+    const recordDialog = await screen.findByRole('dialog', { name: /Record actual AS result/i })
+    fireEvent.change(within(recordDialog).getByLabelText(/Score Obtained/i), { target: { value: '92' } })
+    fireEvent.change(within(recordDialog).getByLabelText(/Score Maximum/i), { target: { value: '125' } })
+    fireEvent.click(within(recordDialog).getByRole('button', { name: /Save AS result/i }))
+
+    expect(await screen.findByText('92 / 125')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Exit A2 preview/i })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Record actual AS result/i })).toBeNull())
+    first.unmount()
+
+    // Re-mount simulates refresh/navigation and preserves recorded result
+    const second = render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoSubjectDetailView subjectId="demo-subj-9702" />
+      </DemoProvider>
+    )
+    expect(await screen.findByText('92 / 125')).toBeTruthy()
+
+    // 3. Edit existing actual AS result
+    fireEvent.click(screen.getByRole('button', { name: /Edit actual AS result/i }))
+    const editDialog = await screen.findByRole('dialog', { name: /Edit actual AS result/i })
+    fireEvent.change(within(editDialog).getByLabelText(/Score Obtained/i), { target: { value: '95' } })
+    fireEvent.click(within(editDialog).getByRole('button', { name: /Save changes/i }))
+    expect(await screen.findByText('95 / 125')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit actual AS result/i })).toBeNull())
+
+    // 4. Delete existing actual AS result
+    fireEvent.click(screen.getByRole('button', { name: /Delete actual AS result/i }))
+    const deleteDialog = await screen.findByRole('dialog', { name: /Delete actual AS result\?/i })
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: /Delete result/i }))
+    await waitFor(() => {
+      expect(screen.queryByText('95 / 125')).toBeNull()
+      expect(screen.getByRole('button', { name: /Exit A2 preview/i })).toBeTruthy()
+      expect(screen.queryByRole('dialog', { name: /Delete actual AS result\?/i })).toBeNull()
+    })
+
+    // 5. Exit A2 preview
+    fireEvent.click(screen.getByRole('button', { name: /Exit A2 preview/i }))
+    const exitDialog = await screen.findByRole('dialog', { name: /Exit A2 preview\?/i })
+    fireEvent.click(within(exitDialog).getByRole('button', { name: /Confirm exit/i }))
+    expect(await screen.findByText(/Readiness & Stage \(Staged \(AS\)\)/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Unlock A2/i })).toBeTruthy()
+    second.unmount()
+
+    // Re-mount verifies Staged (AS) persists after exit
+    render(
+      <DemoProvider initialSeedDate="2026-12-10">
+        <DemoSubjectDetailView subjectId="demo-subj-9702" />
+      </DemoProvider>
+    )
+    expect(await screen.findByText(/Readiness & Stage \(Staged \(AS\)\)/i)).toBeTruthy()
+
+    expect(mockTransitionToA2).not.toHaveBeenCalled()
+    expect(mockSaveManualA2PreviewAsResult).not.toHaveBeenCalled()
+    expect(mockDeleteManualA2PreviewAsResult).not.toHaveBeenCalled()
+    expect(mockExitManualA2Preview).not.toHaveBeenCalled()
+    expect(mockInvalidateSessionCache).not.toHaveBeenCalled()
+  })
+
+  it('fails closed in AsResultModal, DeleteAsResultDialog, and ExitA2PreviewDialog demoMode when callbacks are missing', async () => {
+    const [
+      { default: AsResultModal },
+      { default: DeleteAsResultDialog },
+      { default: ExitA2PreviewDialog },
+    ] = await Promise.all([
+      import('@/components/subjects/as-result-modal'),
+      import('@/components/subjects/delete-as-result-dialog'),
+      import('@/components/subjects/exit-a2-preview-dialog'),
+    ])
+
+    const enrollment = {
+      id: 'demo-us-9702',
+      user_id: 'demo-user',
+      subject_id: 'demo-subj-9702',
+      target_grade: 'A' as const,
+      exam_date: null,
+      study_route: 'staged' as const,
+      current_stage: 'a2' as const,
+      a2_unlocked_at: '2026-12-10T00:00:00.000Z',
+      a2_unlock_method: 'manual' as const,
+      is_archived: false,
+      priority: 1,
+      created_at: '2026-12-10T00:00:00.000Z',
+      updated_at: '2026-12-10T00:00:00.000Z',
+    }
+    const subject = {
+      id: 'demo-subj-9702',
+      name: 'Physics',
+      code: '9702',
+      color_hex: '#3b82f6',
+      icon: 'Zap',
+      is_global: true,
+      is_available: true,
+      created_by: null,
+      created_at: '2026-12-10T00:00:00.000Z',
+    }
+    const stageResult = {
+      id: 'demo-ssr-1',
+      user_subject_id: 'demo-us-9702',
+      stage: 'as' as const,
+      result_type: 'actual' as const,
+      score_obtained: 85,
+      score_maximum: 100,
+      exam_series: 'may_jun' as const,
+      exam_year: 2026,
+      carry_forward: false,
+      created_at: '2026-12-10T00:00:00.000Z',
+      updated_at: '2026-12-10T00:00:00.000Z',
+    }
+
+    const r1 = render(
+      <AsResultModal
+        isOpen={true}
+        onClose={vi.fn()}
+        enrollment={enrollment}
+        subject={subject}
+        demoMode
+      />
+    )
+    fireEvent.change(screen.getByLabelText(/Score Obtained/i), { target: { value: '85' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save AS result/i }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Demo AS result handler is unavailable/i)
+    r1.unmount()
+
+    const r2 = render(
+      <DeleteAsResultDialog
+        isOpen={true}
+        onClose={vi.fn()}
+        enrollment={enrollment}
+        subject={subject}
+        result={stageResult}
+        isFinalActualResult={true}
+        demoMode
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Delete result/i }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Demo delete AS result handler is unavailable/i)
+    r2.unmount()
+
+    render(
+      <ExitA2PreviewDialog
+        isOpen={true}
+        onClose={vi.fn()}
+        enrollment={enrollment}
+        subject={subject}
+        demoMode
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Confirm exit/i }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Demo exit A2 preview handler is unavailable/i)
+
+    expect(mockSaveManualA2PreviewAsResult).not.toHaveBeenCalled()
+    expect(mockDeleteManualA2PreviewAsResult).not.toHaveBeenCalled()
+    expect(mockExitManualA2Preview).not.toHaveBeenCalled()
+  })
+
+  it('preserves authenticated server action calls in AsResultModal, DeleteAsResultDialog, and ExitA2PreviewDialog when demoMode is false', async () => {
+    const [
+      { default: AsResultModal },
+      { default: DeleteAsResultDialog },
+      { default: ExitA2PreviewDialog },
+    ] = await Promise.all([
+      import('@/components/subjects/as-result-modal'),
+      import('@/components/subjects/delete-as-result-dialog'),
+      import('@/components/subjects/exit-a2-preview-dialog'),
+    ])
+
+    const enrollment = {
+      id: 'prod-us-1',
+      user_id: 'prod-user-1',
+      subject_id: 'prod-subj-1',
+      target_grade: 'A' as const,
+      exam_date: null,
+      study_route: 'staged' as const,
+      current_stage: 'a2' as const,
+      a2_unlocked_at: '2026-12-10T00:00:00.000Z',
+      a2_unlock_method: 'manual' as const,
+      is_archived: false,
+      priority: 1,
+      created_at: '2026-12-10T00:00:00.000Z',
+      updated_at: '2026-12-10T00:00:00.000Z',
+    }
+    const subject = {
+      id: 'prod-subj-1',
+      name: 'Physics',
+      code: '9702',
+      color_hex: '#3b82f6',
+      icon: 'Zap',
+      is_global: true,
+      is_available: true,
+      created_by: null,
+      created_at: '2026-12-10T00:00:00.000Z',
+    }
+    const stageResult = {
+      id: 'prod-ssr-1',
+      user_subject_id: 'prod-us-1',
+      stage: 'as' as const,
+      result_type: 'actual' as const,
+      score_obtained: 88,
+      score_maximum: 100,
+      exam_series: 'may_jun' as const,
+      exam_year: 2026,
+      carry_forward: false,
+      created_at: '2026-12-10T00:00:00.000Z',
+      updated_at: '2026-12-10T00:00:00.000Z',
+    }
+
+    const r1 = render(
+      <AsResultModal isOpen={true} onClose={vi.fn()} enrollment={enrollment} subject={subject} />
+    )
+    fireEvent.change(screen.getByLabelText(/Score Obtained/i), { target: { value: '88' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save AS result/i }))
+    await waitFor(() => expect(mockSaveManualA2PreviewAsResult).toHaveBeenCalledTimes(1))
+    r1.unmount()
+
+    const r2 = render(
+      <DeleteAsResultDialog
+        isOpen={true}
+        onClose={vi.fn()}
+        enrollment={enrollment}
+        subject={subject}
+        result={stageResult}
+        isFinalActualResult={true}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Delete result/i }))
+    await waitFor(() => expect(mockDeleteManualA2PreviewAsResult).toHaveBeenCalledTimes(1))
+    r2.unmount()
+
+    render(
+      <ExitA2PreviewDialog isOpen={true} onClose={vi.fn()} enrollment={enrollment} subject={subject} />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Confirm exit/i }))
+    await waitFor(() => expect(mockExitManualA2Preview).toHaveBeenCalledTimes(1))
+  })
+
+  it('hydrates DemoDashboardView without mismatch when server render time and client reload time differ', async () => {
+    const [{ renderToString }, { hydrateRoot }] = await Promise.all([
+      import('react-dom/server'),
+      import('react-dom/client'),
+    ])
+    const { DemoDashboardView } = await import('@/components/demo/demo-dashboard-view')
+
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-10T01:00:00.000Z'))
+      const ssrHtml = renderToString(
+        <DemoProvider initialSeedDate="2026-12-10">
+          <DemoDashboardView />
+        </DemoProvider>
+      )
+
+      const container = document.createElement('div')
+      container.innerHTML = ssrHtml
+      document.body.appendChild(container)
+
+      const recoverableErrors: unknown[] = []
+      vi.setSystemTime(new Date('2026-12-10T13:30:00.000Z'))
+
+      let root: ReturnType<typeof hydrateRoot> | null = null
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <DemoProvider initialSeedDate="2026-12-10">
+            <DemoDashboardView />
+          </DemoProvider>,
+          {
+            onRecoverableError: (err) => {
+              recoverableErrors.push(err)
+            },
+          }
+        )
+      })
+
+      expect(recoverableErrors).toEqual([])
+      expect(container.textContent).toContain('Hey, maya_sample')
+
+      await act(async () => {
+        root?.unmount()
+      })
+      container.remove()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

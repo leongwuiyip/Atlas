@@ -11,7 +11,7 @@ export default defineConfig({
       'server-only': path.resolve(process.cwd(), 'node_modules/server-only/empty.js'),
     },
     exclude: isIntegration
-      ? ['**/node_modules/**', '**/dist/**']
-      : ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
+      ? ['**/node_modules/**', '**/dist/**', 'Atlas/**']
+      : ['**/node_modules/**', '**/dist/**', 'Atlas/**', '**/*.integration.test.ts'],
   },
 })

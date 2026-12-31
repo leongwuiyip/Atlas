@@ -28,6 +28,7 @@ import {
   demoUpdatePaperQuestions,
   demoUpdateQuestionPractice,
   demoUpdateTargetGrade,
+  type DemoFullPaperInput,
 } from '@/lib/demo/reducer'
 import {
   buildDemoDashboardData,
@@ -838,8 +839,8 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       stage: 'a2',
       subjectPaperId: 'demo-sp-9709-p3',
       paperNumber: 3,
-      variant: 9,
-      paperCode: '9709/39/M/J/25',
+      variant: 0,
+      paperCode: '9709/30/M/J/25',
       year: 2025,
       session: 'may_jun',
       attemptedAt: '2026-12-10',
@@ -849,13 +850,13 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       notes: null,
       questions: [],
     })
-    expect(invalidVariant.error).toMatch(/variant must be 1, 2, or 3/i)
+    expect(invalidVariant.error).toMatch(/variant must be an integer from 1 to 9/i)
     expect(invalidVariant.nextState).toBe(seed)
 
     const mismatchCases = [
       { code: '9702/32/M/J/25', msg: /does not match selected subject/i },
       { code: '9709/12/M/J/25', msg: /does not match Paper 3/i },
-      { code: '9709/39/M/J/25', msg: /variant \(9\) must be 1, 2, or 3/i },
+      { code: '9709/30/M/J/25', msg: /variant \(0\) must be an integer from 1 to 9/i },
       { code: '9709/32/O/N/25', msg: /does not match selected session/i },
       { code: '9709/32/M/J/24', msg: /does not match selected year/i },
       { code: 'CUSTOM-999', msg: /must match the format/i },
@@ -880,8 +881,8 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       expect(res.nextState).toBe(seed)
     }
 
-    // Valid variant 1 & 3 succeed
-    for (const v of [1, 3] as const) {
+    // Every variant exposed by the shared logger is accepted.
+    for (const v of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
       const okRes = demoLogFullPaper(seed, {
         subjectId: 'demo-subj-9709',
         stage: 'a2',
@@ -901,6 +902,48 @@ describe('Recruiter Demo Isolation & State Integrity', () => {
       expect(okRes.error).toBeUndefined()
       expect(okRes.nextState.papers[0].paper_code).toBe(`9709/3${v}/F/M/24`)
     }
+  })
+
+  it('creates, edits, and reloads variants 5 and 9 while rejecting invalid variant inputs without changing state', () => {
+    const seed = createDemoSeedState('2026-12-10')
+    const input: DemoFullPaperInput = {
+      subjectId: 'demo-subj-9709', stage: 'a2',
+      subjectPaperId: 'demo-sp-9709-p3', paperNumber: 3,
+      variant: 5, paperCode: '9709/35/M/J/25', year: 2025,
+      session: 'may_jun', attemptedAt: '2026-12-10',
+      scoreRaw: 60, scoreMax: 75, timeTakenMins: 90, notes: null, questions: [],
+    }
+    const created = demoLogFullPaper(seed, input)
+    expect(created.error).toBeUndefined()
+    expect(created.paperId).toBeTruthy()
+    expect(saveDemoState(created.nextState)).toBe('persisted')
+    const reloaded = loadDemoState().state
+    expect(reloaded.papers.find((p) => p.id === created.paperId)?.paper_code).toBe('9709/35/M/J/25')
+
+    const edited = demoUpdateFullPaper(reloaded, created.paperId!, {
+      ...input, variant: 9, paperCode: '9709/39/M/J/25',
+    })
+    expect(edited.error).toBeUndefined()
+    expect(saveDemoState(edited.nextState)).toBe('persisted')
+    expect(loadDemoState().state.papers.find((p) => p.id === created.paperId)?.paper_code).toBe('9709/39/M/J/25')
+
+    for (const variant of [0, 10, 1.5, NaN, '5', null] as unknown[]) {
+      const invalid = { ...input, variant: variant as number }
+      const createRejected = demoLogFullPaper(seed, invalid)
+      expect(createRejected.error).toMatch(/variant must be an integer from 1 to 9/i)
+      expect(createRejected.nextState).toBe(seed)
+      const editRejected = demoUpdateFullPaper(reloaded, created.paperId!, invalid)
+      expect(editRejected.error).toMatch(/variant must be an integer from 1 to 9/i)
+      expect(editRejected.nextState).toBe(reloaded)
+    }
+    for (const paperCode of ['9709/30/M/J/25', '9709/310/M/J/25', '9709/3x/M/J/25']) {
+      const rejected = demoLogFullPaper(seed, { ...input, variant: undefined, paperCode })
+      expect(rejected.error).toBeTruthy()
+      expect(rejected.nextState).toBe(seed)
+    }
+    const mismatch = demoLogFullPaper(seed, { ...input, paperCode: '9709/39/M/J/25' })
+    expect(mismatch.error).toMatch(/does not match selected variant/i)
+    expect(mismatch.nextState).toBe(seed)
   })
 
   it('validates question rows and partial/complete breakdown invariants in demoLogFullPaper', () => {

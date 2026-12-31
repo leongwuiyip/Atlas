@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { signOut } from '@/lib/supabase/actions'
 import { getAuthenticatedContext, getCurrentProfile } from '@/lib/supabase/authenticated'
 import NavLink from '@/components/nav-link'
+import MobileAccountMenu from '@/components/mobile-account-menu'
 import TimezoneSync from '@/components/timezone-sync'
 import WhatsNewModal from '@/components/whats-new-modal'
 import MotionProvider from '@/components/motion-provider'
@@ -65,7 +66,7 @@ export default async function AppLayout({
           </div>
 
           {/* 2. Nav links (Grid area: nav) */}
-          <nav className="app-header-nav" aria-label="Main Navigation">
+          <nav className="app-header-nav" aria-label="Main navigation">
             {NAV_ITEMS.map((item) => (
               <NavLink key={item.href} href={item.href}>
                 {item.label}
@@ -88,7 +89,7 @@ export default async function AppLayout({
             >
               {displayName}
             </span>
-            <form action={signOut}>
+            <form action={signOut} style={{ flexShrink: 0 }}>
               <button
                 type="submit"
                 className="btn btn-ghost"
@@ -98,12 +99,23 @@ export default async function AppLayout({
               </button>
             </form>
           </div>
+
+          {/* 4. Compact account controls for narrow mobile headers */}
+          <MobileAccountMenu displayName={displayName} signOutAction={signOut} />
         </header>
 
         {/* ── Page content ───────────────────────────────────────────────── */}
         <main className="app-main-layout">
           {children}
         </main>
+
+        <nav className="app-mobile-bottom-nav" aria-label="Mobile navigation">
+          {NAV_ITEMS.map((item) => (
+            <NavLink key={item.href} href={item.href} variant="mobile-bottom">
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
 
         {/* ── Unobtrusive Application Footer Shell ───────────────────────── */}
         <footer

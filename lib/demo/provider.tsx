@@ -12,7 +12,14 @@ import {
 } from 'react'
 import { dateInTimeZone } from '@/lib/date'
 import type { CompleteMissionResult } from '@/lib/actions/dashboard'
-import type { A2TransitionInput, PaperSelectionInput, StudyRoute, TargetGrade } from '@/types'
+import type {
+  A2TransitionInput,
+  PaperSelectionInput,
+  SaveManualA2PreviewAsResultInput,
+  StudyRoute,
+  SubjectStageResult,
+  TargetGrade,
+} from '@/types'
 import type { NotesStatus, ReplaceMissionResult, UndoMissionResult } from '@/types/database'
 import type { PracticeCreateInput, PracticeUpdateInput } from '@/types/practice-sessions'
 import {
@@ -22,10 +29,13 @@ import {
   demoConfigureSubjectRoute,
   demoDeletePaper,
   demoDeletePracticeSession,
+  demoDeleteManualA2PreviewAsResult,
+  demoExitManualA2Preview,
   demoLogFullPaper,
   demoLogQuestionPractice,
   demoReplaceMission,
   demoRolloverDailyMissions,
+  demoSaveManualA2PreviewAsResult,
   demoTagPaperStage,
   demoTransitionToA2,
   demoUndoMission,
@@ -76,6 +86,15 @@ export interface DemoContextValue {
     subjectId: string,
     input: Omit<A2TransitionInput, 'userSubjectId'>
   ) => { error?: string }
+  saveManualA2PreviewAsResult: (
+    subjectId: string,
+    input: Omit<SaveManualA2PreviewAsResultInput, 'userSubjectId'>
+  ) => { result?: SubjectStageResult; error?: string }
+  deleteManualA2PreviewAsResult: (
+    subjectId: string,
+    resultId: string
+  ) => { deletedId?: string; error?: string }
+  exitManualA2Preview: (subjectId: string) => { error?: string }
   updateExamDate: (subjectId: string, examDate: string | null) => { error?: string }
   tagPaperStage: (paperId: string, stage: 'as' | 'a2') => { error?: string }
   deletePaper: (paperId: string) => { error?: string }
@@ -326,6 +345,39 @@ export function DemoProvider({
     [state, commitState]
   )
 
+  const saveManualA2PreviewAsResult = useCallback(
+    (subjectId: string, input: Omit<SaveManualA2PreviewAsResultInput, 'userSubjectId'>) => {
+      const outcome = demoSaveManualA2PreviewAsResult(state, subjectId, input)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return { result: outcome.result }
+    },
+    [state, commitState]
+  )
+
+  const deleteManualA2PreviewAsResult = useCallback(
+    (subjectId: string, resultId: string) => {
+      const outcome = demoDeleteManualA2PreviewAsResult(state, subjectId, resultId)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return { deletedId: outcome.deletedId }
+    },
+    [state, commitState]
+  )
+
+  const exitManualA2Preview = useCallback(
+    (subjectId: string) => {
+      const outcome = demoExitManualA2Preview(state, subjectId)
+      if (outcome.error) return { error: outcome.error }
+      const committed = commitState(outcome.nextState)
+      if (!committed.ok) return { error: committed.error }
+      return {}
+    },
+    [state, commitState]
+  )
+
   const updateExamDate = useCallback(
     (subjectId: string, examDate: string | null) => {
       const outcome = demoUpdateExamDate(state, subjectId, examDate)
@@ -422,6 +474,9 @@ export function DemoProvider({
       archiveSubject,
       configureSubjectRoute,
       transitionToA2,
+      saveManualA2PreviewAsResult,
+      deleteManualA2PreviewAsResult,
+      exitManualA2Preview,
       updateExamDate,
       tagPaperStage,
       deletePaper,
@@ -453,6 +508,9 @@ export function DemoProvider({
       archiveSubject,
       configureSubjectRoute,
       transitionToA2,
+      saveManualA2PreviewAsResult,
+      deleteManualA2PreviewAsResult,
+      exitManualA2Preview,
       updateExamDate,
       tagPaperStage,
       deletePaper,

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition, useRef, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
 import { updateTargetGrade } from '@/lib/actions/subjects'
@@ -27,19 +28,23 @@ export default function TargetGradePicker({
   demoMode = false,
   onSelectGrade,
 }: Props) {
-  const [prevCurrentGrade, setPrevCurrentGrade] = useState(currentGrade)
-  const [grade, setGrade] = useState<string>(currentGrade ?? 'A')
+  const router = useRouter()
+  const normalizedCurrentGrade =
+    currentGrade && currentGrade.trim().length > 0 ? currentGrade : null
+  const [grade, setGrade] = useState<string | null>(normalizedCurrentGrade)
+  const [prevCurrentGrade, setPrevCurrentGrade] = useState<string | null>(normalizedCurrentGrade)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  if (prevCurrentGrade !== normalizedCurrentGrade) {
+    setPrevCurrentGrade(normalizedCurrentGrade)
+    setGrade(normalizedCurrentGrade)
+  }
   const [isPending, startTransition] = useTransition()
   const ref = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const prefersReduced = useReducedMotion()
 
-  if (prevCurrentGrade !== currentGrade) {
-    setPrevCurrentGrade(currentGrade)
-    setGrade(currentGrade ?? 'A')
-  }
   const [placement, setPlacement] = useState<{
     left?: number | string
     right?: number | string
@@ -130,8 +135,8 @@ export default function TargetGradePicker({
   const handleSelect = (g: Grade) => {
     const previousGrade = grade
     setError(null)
-    setOpen(false)
     if (demoMode) {
+      setOpen(false)
       if (!onSelectGrade) {
         setError('Demo target-grade handler is unavailable.')
         return
@@ -167,22 +172,46 @@ export default function TargetGradePicker({
       }
       return
     }
-    setGrade(g)
     startTransition(async () => {
-      await updateTargetGrade(subjectId, g)
+      const result = await updateTargetGrade(subjectId, g)
+      if (result?.error) {
+        setError(result.error)
+        return
+      }
+      setGrade(g)
+      setOpen(false)
+      router.refresh()
     })
   }
 
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div
+      ref={ref}
+      style={{ position: 'relative' }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.stopPropagation()
+          setError(null)
+          setOpen(false)
+          triggerRef.current?.focus()
+        }
+      }}
+    >
       {/* Trigger badge */}
       <button
         ref={triggerRef}
         type="button"
         className="target-grade-trigger touch-target-btn"
-        onClick={() => setOpen((v) => !v)}
-        title="Change target grade"
-        aria-label={`Target grade: ${grade}. Click to change.`}
+        onClick={() => {
+          setError(null)
+          setOpen((v) => !v)
+        }}
+        title={grade ? 'Change target grade' : 'Set target grade'}
+        aria-label={
+          grade
+            ? `Target grade: ${grade}. Click to change.`
+            : 'No target grade set. Click to set target grade.'
+        }
         aria-expanded={open}
         style={{
           display: 'inline-flex',
@@ -210,7 +239,7 @@ export default function TargetGradePicker({
           e.currentTarget.style.background = `${color}18`
         }}
       >
-        Target {grade}
+        {grade ? `Target ${grade}` : 'Set target'}
         <ChevronDown
           size={13}
           style={{
@@ -293,10 +322,23 @@ export default function TargetGradePicker({
                 </motion.button>
               )
             })}
+            {error && (
+              <p
+                role="alert"
+                style={{
+                  width: '100%',
+                  margin: '4px 2px 2px',
+                  color: 'var(--danger)',
+                  fontSize: '0.75rem',
+                }}
+              >
+                {error}
+              </p>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
-      {error && (
+      {error && !open && (
         <p role="alert" style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--danger)' }}>
           {error}
         </p>

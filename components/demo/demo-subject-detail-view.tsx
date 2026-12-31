@@ -14,6 +14,9 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
     updateTargetGrade,
     configureSubjectRoute,
     transitionToA2,
+    saveManualA2PreviewAsResult,
+    deleteManualA2PreviewAsResult,
+    exitManualA2Preview,
     updateExamDate,
     addSubject,
   } = useDemo()
@@ -59,6 +62,9 @@ export function DemoSubjectDetailView({ subjectId }: { subjectId: string }) {
         configureSubjectRoute(subjectId, input.route, input.paperSelections)
       }
       onTransitionA2Demo={(input) => transitionToA2(subjectId, input)}
+      onSaveAsResultDemo={(input) => saveManualA2PreviewAsResult(subjectId, input)}
+      onDeleteAsResultDemo={(resultId) => deleteManualA2PreviewAsResult(subjectId, resultId)}
+      onExitA2PreviewDemo={() => exitManualA2Preview(subjectId)}
       onUpdateChapterNotesDemo={(chapterId, status) => updateChapterNotes(chapterId, status)}
       onUpdateChapterConfidenceDemo={(chapterId, level) => updateChapterConfidence(chapterId, level)}
       onRestoreDemo={() => addSubject(subjectId)}
