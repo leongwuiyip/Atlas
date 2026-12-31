@@ -48,6 +48,7 @@ export default function WhatsNewModal({
       descriptionId="whats-new-desc"
       initialFocusRef={confirmButtonRef}
       maxWidth={460}
+      contentStyle={{ overflow: 'hidden' }}
     >
       {/* Header */}
       <div
@@ -58,6 +59,7 @@ export default function WhatsNewModal({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 12,
+          flexShrink: 0,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -150,7 +152,12 @@ export default function WhatsNewModal({
       </div>
 
       {/* Changes List */}
-      <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div
+        role="region"
+        aria-label="Release highlights"
+        tabIndex={0}
+        style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto', flex: '1 1 auto', minHeight: 0 }}
+      >
         <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
           Highlights in this update:
         </div>
@@ -194,6 +201,7 @@ export default function WhatsNewModal({
           borderTop: '1px solid var(--border-subtle)',
           display: 'flex',
           justifyContent: 'flex-end',
+          flexShrink: 0,
         }}
       >
         <button

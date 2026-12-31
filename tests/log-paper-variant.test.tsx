@@ -1,9 +1,9 @@
 import React from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { formatPaperOptionLabel, LogPaperModal } from '@/components/papers/log-paper-modal'
 
-const { logPaper, updatePaper, client } = vi.hoisted(() => {
+const { logPaper, updatePaper, client, rows, queryResult } = vi.hoisted(() => {
   const rows: Record<string, unknown[]> = {
     user_subjects: [
       {
@@ -33,6 +33,8 @@ const { logPaper, updatePaper, client } = vi.hoisted(() => {
     ],
   }
 
+  const queryResult = vi.fn((table: string): Promise<{ data: unknown[] | null; error?: { message: string } }> =>
+    Promise.resolve({ data: rows[table] ?? [] }))
   const client = {
     auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'user' } } }) },
     from: (table: string) => {
@@ -40,18 +42,23 @@ const { logPaper, updatePaper, client } = vi.hoisted(() => {
         select: () => query,
         eq: () => query,
         order: () => query,
-        then: (resolve: (value: { data: unknown[] }) => unknown) =>
-          Promise.resolve({ data: rows[table] ?? [] }).then(resolve),
+        then: (resolve: (value: { data: unknown[] | null; error?: { message: string } }) => unknown, reject?: (reason: unknown) => unknown) =>
+          queryResult(table).then(resolve, reject),
       }
       return query
     },
   }
 
-  return { logPaper: vi.fn(), updatePaper: vi.fn(), client }
+  return { logPaper: vi.fn(), updatePaper: vi.fn(), client, rows, queryResult }
 })
 
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => client }))
 vi.mock('@/lib/actions/papers', () => ({ logPaper, updatePaper }))
+
+beforeEach(() => {
+  queryResult.mockReset().mockImplementation(async table => ({ data: rows[table] ?? [] }))
+  client.auth.getUser.mockReset().mockResolvedValue({ data: { user: { id: 'user' } } })
+})
 
 afterEach(() => {
   cleanup()
@@ -65,6 +72,70 @@ async function waitForStep1Ready() {
 }
 
 describe('LogPaperModal variant selector', () => {
+  const editingPaper = {
+    subjectId: 'subject-9709', subjectPaperId: 'sp-6', paperNumber: 6,
+    year: 2025, session: 'may_jun' as const, variant: 5,
+    stage: 'a2' as const, attemptedAt: '2025-06-01',
+  }
+
+  it('waits for delayed enrollments before requesting Edit paper options and preserves the saved selection', async () => {
+    let resolveEnrollments!: (value: { data: unknown[] }) => void
+    const deferred = new Promise<{ data: unknown[] }>(resolve => { resolveEnrollments = resolve })
+    queryResult.mockImplementation(table => table === 'user_subjects' ? deferred : Promise.resolve({ data: rows[table] ?? [] }))
+    render(<LogPaperModal timeZone="UTC" existingPaperId="attempt-65" existingPaper={editingPaper} onClose={vi.fn()} />)
+
+    await waitFor(() => expect(queryResult).toHaveBeenCalledWith('user_subjects'))
+    expect(screen.getByRole('status').textContent).toMatch(/Loading paper options/)
+    expect(screen.queryByText('No papers available')).toBeNull()
+    expect(screen.getByLabelText('Paper').textContent).toBe('Loading paper options…')
+    expect(queryResult).not.toHaveBeenCalledWith('subject_paper_selections')
+    expect((screen.getByRole('button', { name: 'Next → Add Questions' }) as HTMLButtonElement).disabled).toBe(true)
+
+    resolveEnrollments({ data: rows.user_subjects })
+    await waitForStep1Ready()
+    expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('sp-6')
+    expect((screen.getByLabelText('Variant') as HTMLSelectElement).value).toBe('5')
+    expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2025')
+    expect(screen.getByText(/9709\/65\/May\/Jun\/25/)).toBeTruthy()
+    expect(screen.queryByText('No papers available')).toBeNull()
+  })
+
+  it('shows a recoverable enrollment-query error and retries without changing Edit paper values', async () => {
+    let shouldFail = true
+    queryResult.mockImplementation(async table => table === 'user_subjects' && shouldFail
+      ? { data: null, error: { message: 'query failed' } }
+      : { data: rows[table] ?? [] })
+    render(<LogPaperModal timeZone="UTC" existingPaperId="attempt-65" existingPaper={editingPaper} onClose={vi.fn()} />)
+    expect(await screen.findByText('Unable to load your enrolled subjects. Please retry.')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByText('No papers available')).toBeNull()
+    shouldFail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitForStep1Ready()
+    expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('sp-6')
+    expect((screen.getByLabelText('Variant') as HTMLSelectElement).value).toBe('5')
+    expect(screen.queryByText('Unable to load paper options')).toBeNull()
+  })
+
+  it('reports authentication failure instead of leaving the options spinner running', async () => {
+    client.auth.getUser.mockRejectedValueOnce(new Error('Authentication unavailable'))
+    render(<LogPaperModal timeZone="UTC" existingPaperId="attempt-65" existingPaper={editingPaper} onClose={vi.fn()} />)
+    expect(await screen.findByText('Authentication unavailable')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitForStep1Ready()
+    expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('sp-6')
+  })
+
+  it('shows the route-configuration message for genuinely empty paper selections', async () => {
+    queryResult.mockImplementation(async table => ({ data: table === 'subject_paper_selections' ? [] : rows[table] ?? [] }))
+    render(<LogPaperModal timeZone="UTC" existingPaperId="attempt-65" existingPaper={editingPaper} onClose={vi.fn()} />)
+    expect(await screen.findByText('Route configuration required')).toBeTruthy()
+    expect(screen.getByText('No papers available')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect((screen.getByRole('button', { name: 'Next → Add Questions' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('exposes variants 1-9 via an accessible Variant label', async () => {
     render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
     await waitForStep1Ready()

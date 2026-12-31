@@ -255,6 +255,10 @@ export function LogPaperModal({
   const [submitError, setSubmitError] = useState('')
   const [subjects, setSubjects]       = useState<RawSubject[]>([])
   const [enrollments, setEnrollments]     = useState<RawEnrollment[]>([])
+  const [enrollmentLoad, setEnrollmentLoad] = useState<{
+    status: 'loading' | 'ready' | 'error'
+    error?: string
+  }>({ status: 'loading' })
   const [chapters, setChapters]           = useState<RawChapter[]>([])
   const [subjectPapers, setSubjectPapers] = useState<RawSubjectPaper[]>([])
   const [chapterPapers, setChapterPapers] = useState<RawChapterPaper[]>([])
@@ -278,7 +282,7 @@ export function LogPaperModal({
     isEditing ? [] : [{ questionNumber: '1', chapterId: null, marksObtained: 0, marksAvailable: '1' }]
   )
   const [questionsLoading, setQuestionsLoading] = useState(isEditing)
-  const [optionsLoading, setOptionsLoading] = useState(false)
+  const [optionsLoading, setOptionsLoading] = useState(true)
   const [optionsError, setOptionsError] = useState<string | null>(null)
   const [retryCount, setRetryCount] = useState(0)
   const userHasSelectedSubjectRef = useRef(false)
@@ -291,46 +295,32 @@ export function LogPaperModal({
 
   // Fetch enrolled subjects + route information on mount (or read demo catalogue)
   useEffect(() => {
-    if (demoMode) {
-      if (!demoCatalogue) {
-        queueMicrotask(() => {
-          setOptionsError('Demo subject catalogue is unavailable.')
-          setOptionsLoading(false)
-        })
-        return
-      }
-      queueMicrotask(() => {
-        const rawEnrollments = demoCatalogue.enrollments
-        const subs = demoCatalogue.subjects
-        setEnrollments(rawEnrollments)
-        setSubjects(subs)
-        if (!isEditing && !userHasSelectedSubjectRef.current && !isInitializedRef.current) {
-          isInitializedRef.current = true
-          if (subs.length > 0) {
-            const matchingPreferred = preferredSubjectId ? subs.find(s => s.id === preferredSubjectId) : null
-            setSubjectId(matchingPreferred ? matchingPreferred.id : subs[0].id)
-          } else {
-            setSubjectId('')
-          }
-        }
-      })
-      return
-    }
-    if (!supabase) return
-    const client = supabase
+    let isCurrent = true
     async function load() {
-      const { data: { user } } = await client.auth.getUser()
-      if (!user) return
-      const { data } = await client
-        .from('user_subjects')
-        .select('*, subjects(id, name, code, color_hex)')
-        .eq('user_id', user.id)
-        .eq('is_archived', false)
-      if (data) {
-        const rawEnrollments = data as unknown as RawEnrollment[]
+      try {
+        let rawEnrollments: RawEnrollment[]
+        let subs: RawSubject[]
+        if (demoMode) {
+          if (!demoCatalogue) throw new Error('Demo subject catalogue is unavailable.')
+          rawEnrollments = demoCatalogue.enrollments
+          subs = demoCatalogue.subjects
+        } else {
+          if (!supabase) throw new Error('Unable to load your enrolled subjects. Please retry.')
+          const { data: { user }, error: authError } = await supabase.auth.getUser()
+          if (authError || !user) throw new Error('Your session is unavailable. Please sign in and retry.')
+          const { data, error } = await supabase
+            .from('user_subjects')
+            .select('*, subjects(id, name, code, color_hex)')
+            .eq('user_id', user.id)
+            .eq('is_archived', false)
+          if (error || !data) throw new Error('Unable to load your enrolled subjects. Please retry.')
+          rawEnrollments = data as unknown as RawEnrollment[]
+          subs = rawEnrollments.map(d => d.subjects).filter((s): s is RawSubject => Boolean(s))
+        }
+        if (!isCurrent) return
         setEnrollments(rawEnrollments)
-        const subs = rawEnrollments.map(d => d.subjects).filter((s): s is RawSubject => Boolean(s))
         setSubjects(subs)
+        setEnrollmentLoad({ status: 'ready' })
         if (!isEditing && !userHasSelectedSubjectRef.current && !isInitializedRef.current) {
           isInitializedRef.current = true
           if (subs.length > 0) {
@@ -340,10 +330,22 @@ export function LogPaperModal({
             setSubjectId('')
           }
         }
+      } catch (error) {
+        if (isCurrent) {
+          setEnrollmentLoad({
+            status: 'error',
+            error: error instanceof Error ? error.message : 'Unable to load your enrolled subjects. Please retry.',
+          })
+        }
       }
     }
-    load()
-  }, [demoMode, demoCatalogue, isEditing, preferredSubjectId, supabase])
+    queueMicrotask(() => {
+      if (!isCurrent) return
+      setEnrollmentLoad({ status: 'loading' })
+      void load()
+    })
+    return () => { isCurrent = false }
+  }, [demoMode, demoCatalogue, isEditing, preferredSubjectId, supabase, retryCount])
 
   // In edit mode, load existing questions
   useEffect(() => {
@@ -400,6 +402,16 @@ export function LogPaperModal({
 
     queueMicrotask(() => {
       if (!isCurrent) return
+      if (enrollmentLoad.status === 'loading') {
+        setOptionsLoading(true)
+        setOptionsError(null)
+        return
+      }
+      if (enrollmentLoad.status === 'error') {
+        setOptionsLoading(false)
+        setOptionsError(enrollmentLoad.error ?? 'Unable to load your enrolled subjects. Please retry.')
+        return
+      }
       if (demoMode && !demoCatalogue) {
         setOptionsLoading(false)
         setOptionsError('Demo subject catalogue is unavailable.')
@@ -407,7 +419,12 @@ export function LogPaperModal({
       }
       if (!subjectId) {
         setOptionsLoading(false)
-        setOptionsError(null)
+        setOptionsError(subjects.length === 0 ? 'No active subjects are available. Please configure your subjects before logging papers.' : null)
+        return
+      }
+      if (!enrollments.some(e => e.subject_id === subjectId)) {
+        setOptionsLoading(false)
+        setOptionsError('No active enrollment was found for this subject. Please check your subject setup.')
         return
       }
       setOptionsLoading(true)
@@ -575,7 +592,7 @@ export function LogPaperModal({
     return () => {
       isCurrent = false
     }
-  }, [demoMode, demoCatalogue, subjectId, enrollments, isEditing, existingPaper, subjects, supabase, retryCount])
+  }, [demoMode, demoCatalogue, subjectId, enrollments, enrollmentLoad, isEditing, existingPaper, subjects, supabase, retryCount])
 
   // Current subject check
   const activeSubject = subjects.find(s => s.id === subjectId)
@@ -647,6 +664,7 @@ export function LogPaperModal({
     year &&
     attemptedAt &&
     availableSessions.includes(selectedSession) &&
+    enrollmentLoad.status === 'ready' &&
     !optionsLoading &&
     !optionsError &&
     (!isMVP || subjectPapers.length > 0)
@@ -851,7 +869,11 @@ export function LogPaperModal({
             {/* Paper Selector */}
             <div>
               <label htmlFor="log-paper-select" style={{ display: 'block', marginBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Paper</label>
-              {isMVP ? (
+              {enrollmentLoad.status !== 'ready' || optionsLoading || optionsError ? (
+                <select id="log-paper-select" aria-label="Paper" className="input logger-select" value="" disabled>
+                  <option value="">{optionsError ? 'Paper options unavailable' : 'Loading paper options…'}</option>
+                </select>
+              ) : isMVP ? (
                   <select
                     id="log-paper-select"
                     className="input logger-select"
