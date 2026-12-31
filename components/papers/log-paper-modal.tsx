@@ -201,6 +201,16 @@ export function filterChaptersForPaper<T extends ChapterOption>(
   return list
 }
 
+function matchesExistingPaper(
+  paper: { id: string; paper_number: number },
+  existingPaper?: { subjectPaperId?: string | null; paperNumber: number }
+): boolean {
+  if (!existingPaper) return false
+  if (existingPaper.subjectPaperId && paper.id === existingPaper.subjectPaperId) return true
+  if (existingPaper.paperNumber != null && paper.paper_number === existingPaper.paperNumber) return true
+  return false
+}
+
 export function formatPaperOptionLabel(
   paperNumber: number,
   name: string,
@@ -462,18 +472,24 @@ export function LogPaperModal({
                 stage: (sel.stage || 'as') as 'as' | 'a2',
               }
             })
-            .filter(p => !(activeEnrollment?.current_stage === 'as' && p.stage === 'a2'))
+            .filter(p =>
+              !(activeEnrollment?.current_stage === 'as' && p.stage === 'a2') ||
+              (isEditing && matchesExistingPaper(p, existingPaper))
+            )
         }
         setSubjectPapers(availablePapers)
         if (isMVP) {
           if (isEditing) {
-            const matched =
-              (existingPaper?.subjectPaperId ? availablePapers.find(p => p.id === existingPaper.subjectPaperId) : undefined) ||
-              (existingPaper?.paperNumber != null ? availablePapers.find(p => p.paper_number === existingPaper.paperNumber) : undefined)
+            const matched = availablePapers.find(p => matchesExistingPaper(p, existingPaper))
             if (matched) {
               setSubjectPaperId(matched.id)
               setPaperNumber(matched.paper_number)
               setStage(matched.stage ?? 'as')
+            } else {
+              setSubjectPaperId(null)
+              if (availablePapers.length > 0) {
+                setOptionsError('The saved paper for this attempt is unavailable for your current subject route.')
+              }
             }
           } else if (availablePapers.length > 0) {
             const { subjectPaperId: currentPaperId, paperNumber: currentNum } = currentSelectionRef.current
@@ -549,10 +565,10 @@ export function LogPaperModal({
                 paper_number: sel.paper_number,
                 stage: (sel.stage || 'as') as 'as' | 'a2',
               }
-            }).filter(p => {
-              if (activeEnrollment?.current_stage === 'as' && p.stage === 'a2') return false
-              return true
-            })
+            }).filter(p =>
+              !(activeEnrollment?.current_stage === 'as' && p.stage === 'a2') ||
+              (isEditing && matchesExistingPaper(p, existingPaper))
+            )
           }
         }
 
@@ -560,13 +576,16 @@ export function LogPaperModal({
 
         if (isMVP) {
           if (isEditing) {
-            const matched =
-              (existingPaper?.subjectPaperId ? availablePapers.find(p => p.id === existingPaper.subjectPaperId) : undefined) ||
-              (existingPaper?.paperNumber != null ? availablePapers.find(p => p.paper_number === existingPaper.paperNumber) : undefined)
+            const matched = availablePapers.find(p => matchesExistingPaper(p, existingPaper))
             if (matched) {
               setSubjectPaperId(matched.id)
               setPaperNumber(matched.paper_number)
               setStage(matched.stage ?? 'as')
+            } else {
+              setSubjectPaperId(null)
+              if (availablePapers.length > 0) {
+                setOptionsError('The saved paper for this attempt is unavailable for your current subject route.')
+              }
             }
           } else if (availablePapers.length > 0) {
             const { subjectPaperId: currentPaperId, paperNumber: currentNum } = currentSelectionRef.current
@@ -667,7 +686,7 @@ export function LogPaperModal({
     enrollmentLoad.status === 'ready' &&
     !optionsLoading &&
     !optionsError &&
-    (!isMVP || subjectPapers.length > 0)
+    (!isMVP || (subjectPapers.length > 0 && Boolean(subjectPaperId) && subjectPapers.some(p => p.id === subjectPaperId)))
   )
   const step1Valid = canProceed
 

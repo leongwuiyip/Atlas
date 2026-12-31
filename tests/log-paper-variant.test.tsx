@@ -1,7 +1,11 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { formatPaperOptionLabel, LogPaperModal } from '@/components/papers/log-paper-modal'
+import {
+  formatPaperOptionLabel,
+  LogPaperModal,
+  type DemoPaperModalCatalogue,
+} from '@/components/papers/log-paper-modal'
 
 const { logPaper, updatePaper, client, rows, queryResult } = vi.hoisted(() => {
   const rows: Record<string, unknown[]> = {
@@ -292,24 +296,24 @@ describe('LogPaperModal variant selector', () => {
   })
 
   it('renders normalized Chemistry and Physics Paper options in the dropdown even with duplicated source-name fixtures in create and edit modes', async () => {
-    const demoCatalogue = {
+    const demoCatalogue: DemoPaperModalCatalogue = {
       subjects: [
-        { id: 'demo-9701', name: 'Chemistry', code: '9701', color_hex: '#10b981', icon: 'FlaskConical' },
-        { id: 'demo-9702', name: 'Physics', code: '9702', color_hex: '#3b82f6', icon: 'Zap' },
+        { id: 'demo-9701', name: 'Chemistry', code: '9701', color_hex: '#10b981' },
+        { id: 'demo-9702', name: 'Physics', code: '9702', color_hex: '#3b82f6' },
       ],
       enrollments: [
-        { id: 'enr-9701', subject_id: 'demo-9701', study_route: 'staged', current_stage: 'a2' },
-        { id: 'enr-9702', subject_id: 'demo-9702', study_route: 'staged', current_stage: 'as' },
+        { id: 'enr-9701', user_id: 'demo-user', subject_id: 'demo-9701', study_route: 'staged', current_stage: 'a2' },
+        { id: 'enr-9702', user_id: 'demo-user', subject_id: 'demo-9702', study_route: 'staged', current_stage: 'as' },
       ],
       papersBySubject: {
         'demo-9701': [
-          { id: 'ch-p1', name: 'Multiple Choice (AS) (as) ', paper_number: 1, default_stage: 'as' },
-          { id: 'ch-p2', name: 'AS Level Structured Questions', paper_number: 2, default_stage: 'as' },
-          { id: 'ch-p4', name: 'A Level Structured Questions (a2) (A2)', paper_number: 4, default_stage: 'a2' },
+          { id: 'ch-p1', name: 'Multiple Choice (AS) (as) ', paper_number: 1, stage: 'as' },
+          { id: 'ch-p2', name: 'AS Level Structured Questions', paper_number: 2, stage: 'as' },
+          { id: 'ch-p4', name: 'A Level Structured Questions (a2) (A2)', paper_number: 4, stage: 'a2' },
         ],
         'demo-9702': [
-          { id: 'ph-p1', name: 'Multiple Choice (AS)', paper_number: 1, default_stage: 'as' },
-          { id: 'ph-p3', name: 'Practical Skills (Lab) (AS) (AS)', paper_number: 3, default_stage: 'as' },
+          { id: 'ph-p1', name: 'Multiple Choice (AS)', paper_number: 1, stage: 'as' },
+          { id: 'ph-p3', name: 'Practical Skills (Lab) (AS) (AS)', paper_number: 3, stage: 'as' },
         ],
       },
       selectionsBySubject: {
@@ -332,7 +336,7 @@ describe('LogPaperModal variant selector', () => {
         timeZone="UTC"
         preferredSubjectId="demo-9701"
         demoMode
-        demoCatalogue={demoCatalogue as never}
+        demoCatalogue={demoCatalogue}
         onSubmitDemo={vi.fn().mockResolvedValue({})}
         onClose={vi.fn()}
       />
@@ -373,7 +377,7 @@ describe('LogPaperModal variant selector', () => {
           stage: 'as',
         }}
         demoMode
-        demoCatalogue={demoCatalogue as never}
+        demoCatalogue={demoCatalogue}
         onSubmitDemo={vi.fn().mockResolvedValue({})}
         onClose={vi.fn()}
       />
@@ -386,5 +390,438 @@ describe('LogPaperModal variant selector', () => {
         'P4: A Level Structured Questions (A2)',
       ])
     })
+  })
+
+  it('preserves saved A2 paper P3 and question breakdown when editing 9709/31/O/N/25 on a Staged (AS) demo enrollment while restricting new creation to AS', async () => {
+    const asEnrollmentCatalogue: DemoPaperModalCatalogue = {
+      subjects: [
+        { id: 'demo-9709', name: 'Mathematics', code: '9709', color_hex: '#3b82f6' },
+      ],
+      enrollments: [
+        { id: 'enr-9709', user_id: 'demo-user', subject_id: 'demo-9709', study_route: 'staged', current_stage: 'as' },
+      ],
+      papersBySubject: {
+        'demo-9709': [
+          { id: 'sp-1', name: 'Pure Mathematics 1', paper_number: 1, stage: 'as' },
+          { id: 'sp-5', name: 'Probability & Statistics 1', paper_number: 5, stage: 'as' },
+          { id: 'sp-3', name: 'Pure Mathematics 3', paper_number: 3, stage: 'a2' },
+          { id: 'sp-4', name: 'Mechanics', paper_number: 4, stage: 'a2' },
+        ],
+      },
+      selectionsBySubject: {
+        'demo-9709': [
+          { subject_paper_id: 'sp-1', paper_number: 1, stage: 'as' },
+          { subject_paper_id: 'sp-5', paper_number: 5, stage: 'as' },
+          { subject_paper_id: 'sp-3', paper_number: 3, stage: 'a2' },
+          { subject_paper_id: 'sp-4', paper_number: 4, stage: 'a2' },
+        ],
+      },
+      chaptersBySubject: {
+        'demo-9709': [
+          { id: 'ch-p3-alg', title: 'Algebra', component: 'Pure 3', number: 1, stage: 'a2' },
+        ],
+      },
+      chapterPapersBySubject: {
+        'demo-9709': [
+          { chapter_id: 'ch-p3-alg', subject_paper_id: 'sp-3' },
+        ],
+      },
+      existingQuestionsByPaperId: {
+        'demo-paper-a2': [
+          { questionNumber: '2(a)', chapterId: 'ch-p3-alg', marksObtained: 64, marksAvailable: 75 },
+        ],
+      },
+    }
+
+    // 1. New creation on Staged (AS) must exclude A2 papers (P3, P4)
+    const createView = render(
+      <LogPaperModal
+        timeZone="UTC"
+        preferredSubjectId="demo-9709"
+        demoMode
+        demoCatalogue={asEnrollmentCatalogue}
+        onSubmitDemo={vi.fn().mockResolvedValue({})}
+        onClose={vi.fn()}
+      />
+    )
+    await waitForStep1Ready()
+    const createOptions = Array.from((screen.getByLabelText('Paper') as HTMLSelectElement).options).map(o => o.text)
+    expect(createOptions).toEqual([
+      'P1: Pure Mathematics 1 (AS)',
+      'P5: Probability & Statistics 1 (AS)',
+    ])
+    createView.unmount()
+
+    // 2. Editing existing A2 attempt 9709/31/O/N/25 preserves P3 and camelCase questions across Next -> Back -> Next
+    const editView = render(
+      <LogPaperModal
+        timeZone="UTC"
+        existingPaperId="demo-paper-a2"
+        existingPaper={{
+          subjectId: 'demo-9709',
+          subjectPaperId: 'sp-3',
+          paperNumber: 3,
+          variant: 1,
+          session: 'oct_nov',
+          year: 2025,
+          attemptedAt: '2026-11-27',
+          notes: '',
+          stage: 'a2',
+        }}
+        demoMode
+        demoCatalogue={asEnrollmentCatalogue}
+        onSubmitDemo={vi.fn().mockResolvedValue({})}
+        onClose={vi.fn()}
+      />
+    )
+    const next = await waitForStep1Ready()
+    const editPaperSelect = screen.getByLabelText('Paper') as HTMLSelectElement
+    expect(editPaperSelect.value).toBe('sp-3')
+    expect(Array.from(editPaperSelect.options).map(o => o.text)).toEqual([
+      'P1: Pure Mathematics 1 (AS)',
+      'P5: Probability & Statistics 1 (AS)',
+      'P3: Pure Mathematics 3 (A2)',
+    ])
+    expect(screen.getByText('9709/31/Oct/Nov/25')).toBeTruthy()
+
+    // Next -> verify question number, chapter association, marks, then Back -> Next
+    fireEvent.click(next)
+    expect(await screen.findByText('9709/31/Oct/Nov/25')).toBeTruthy()
+    expect((screen.getByLabelText('Question 1 number') as HTMLInputElement).value).toBe('2(a)')
+    expect((screen.getByLabelText('Question 1 chapter') as HTMLSelectElement).value).toBe('ch-p3-alg')
+    expect((screen.getByLabelText('Question 1 marks obtained') as HTMLInputElement).value).toBe('64')
+    expect((screen.getByLabelText('Question 1 marks available') as HTMLInputElement).value).toBe('75')
+
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }))
+    expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('sp-3')
+    expect(screen.getByText('9709/31/Oct/Nov/25')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next → Add Questions' }))
+    expect((await screen.findByLabelText('Question 1 number') as HTMLInputElement).value).toBe('2(a)')
+    expect((screen.getByLabelText('Question 1 chapter') as HTMLSelectElement).value).toBe('ch-p3-alg')
+    expect((screen.getByLabelText('Question 1 marks obtained') as HTMLInputElement).value).toBe('64')
+    expect((screen.getByLabelText('Question 1 marks available') as HTMLInputElement).value).toBe('75')
+    editView.unmount()
+  })
+
+  it('blocks with an explicit error when an edited paper is genuinely unavailable on the current demo route', async () => {
+    const unavailableCatalogue: DemoPaperModalCatalogue = {
+      subjects: [
+        { id: 'demo-9709', name: 'Mathematics', code: '9709', color_hex: '#3b82f6' },
+      ],
+      enrollments: [
+        { id: 'enr-9709', user_id: 'demo-user', subject_id: 'demo-9709', study_route: 'staged', current_stage: 'as' },
+      ],
+      papersBySubject: {
+        'demo-9709': [
+          { id: 'sp-1', name: 'Pure Mathematics 1', paper_number: 1, stage: 'as' },
+          { id: 'sp-5', name: 'Probability & Statistics 1', paper_number: 5, stage: 'as' },
+        ],
+      },
+      selectionsBySubject: {
+        'demo-9709': [
+          { subject_paper_id: 'sp-1', paper_number: 1, stage: 'as' },
+          { subject_paper_id: 'sp-5', paper_number: 5, stage: 'as' },
+        ],
+      },
+      chaptersBySubject: { 'demo-9709': [] },
+      chapterPapersBySubject: { 'demo-9709': [] },
+      existingQuestionsByPaperId: {
+        'demo-paper-offroute': [
+          { questionNumber: '1', chapterId: null, marksObtained: 30, marksAvailable: 50 },
+        ],
+      },
+    }
+
+    const onSubmitDemo = vi.fn().mockResolvedValue({})
+    render(
+      <LogPaperModal
+        timeZone="UTC"
+        existingPaperId="demo-paper-offroute"
+        existingPaper={{
+          subjectId: 'demo-9709',
+          subjectPaperId: 'sp-2',
+          paperNumber: 2,
+          variant: 1,
+          session: 'may_jun',
+          year: 2025,
+          attemptedAt: '2026-11-27',
+          notes: '',
+          stage: 'as',
+        }}
+        demoMode
+        demoCatalogue={unavailableCatalogue}
+        onSubmitDemo={onSubmitDemo}
+        onClose={vi.fn()}
+      />
+    )
+
+    expect(
+      await screen.findByText(/The saved paper for this attempt is unavailable for your current subject route\./i)
+    ).toBeTruthy()
+    const nextBtn = screen.getByRole('button', { name: 'Next → Add Questions' }) as HTMLButtonElement
+    expect(nextBtn.disabled).toBe(true)
+    expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('')
+    expect(onSubmitDemo).not.toHaveBeenCalled()
+    expect(updatePaper).not.toHaveBeenCalled()
+    expect(logPaper).not.toHaveBeenCalled()
+  })
+
+  it('preserves authenticated A2 P3 identity on a Staged (AS) enrollment, excludes unrelated A2 papers, and submits preserved marks', async () => {
+    updatePaper.mockResolvedValue({ error: null })
+    queryResult.mockImplementation(async (table: string) => {
+      if (table === 'user_subjects') {
+        return {
+          data: [
+            {
+              id: 'enrollment',
+              user_id: 'user',
+              subject_id: 'subject-9709',
+              current_stage: 'as',
+              study_route: 'staged',
+              subjects: { id: 'subject-9709', name: 'Mathematics', code: '9709' },
+            },
+          ],
+        }
+      }
+      if (table === 'chapters') {
+        return {
+          data: [
+            { id: 'ch-p3-alg', title: 'Algebra', component: 'Pure 3', number: 1, stage: 'a2' },
+          ],
+        }
+      }
+      if (table === 'chapter_papers') {
+        return {
+          data: [{ chapter_id: 'ch-p3-alg', subject_paper_id: 'sp-3' }],
+        }
+      }
+      if (table === 'paper_question_attempts') {
+        return {
+          data: [{ question_number: '3', chapter_id: 'ch-p3-alg', marks_obtained: 64, marks_available: 75 }],
+        }
+      }
+      return { data: rows[table] ?? [] }
+    })
+
+    // 1. New creation on Staged (AS) still excludes A2 papers
+    const createView = render(
+      <LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />
+    )
+    await waitForStep1Ready()
+    expect(Array.from((screen.getByLabelText('Paper') as HTMLSelectElement).options).map(o => o.text)).toEqual([
+      'P1: Pure Mathematics 1 (AS)',
+      'P5: Probability & Statistics 1 (AS)',
+    ])
+    createView.unmount()
+
+    // 2. Editing existing A2 attempt 9709/31/O/N/25 preserves P3, A2 stage, variant, year, session, and submits preserved identity
+    render(
+      <LogPaperModal
+        timeZone="UTC"
+        existingPaperId="auth-paper-a2"
+        existingPaper={{
+          subjectId: 'subject-9709',
+          subjectPaperId: 'sp-3',
+          paperNumber: 3,
+          variant: 1,
+          session: 'oct_nov',
+          year: 2025,
+          attemptedAt: '2026-11-27',
+          notes: 'Auth A2 smoke',
+          stage: 'a2',
+        }}
+        onClose={vi.fn()}
+      />
+    )
+    const next = await waitForStep1Ready()
+    const paperSelect = screen.getByLabelText('Paper') as HTMLSelectElement
+    expect(paperSelect.value).toBe('sp-3')
+    expect(Array.from(paperSelect.options).map(o => o.text)).toEqual([
+      'P1: Pure Mathematics 1 (AS)',
+      'P5: Probability & Statistics 1 (AS)',
+      'P3: Pure Mathematics 3 (A2)',
+    ])
+    expect(screen.getByText('9709/31/Oct/Nov/25')).toBeTruthy()
+
+    fireEvent.click(next)
+    expect((await screen.findByLabelText('Question 1 number') as HTMLInputElement).value).toBe('3')
+    expect((screen.getByLabelText('Question 1 marks obtained') as HTMLInputElement).value).toBe('64')
+    expect((screen.getByLabelText('Question 1 marks available') as HTMLInputElement).value).toBe('75')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => expect(updatePaper).toHaveBeenCalledTimes(1))
+    expect(updatePaper.mock.calls[0][1]).toMatchObject({
+      subjectId: 'subject-9709',
+      subjectPaperId: 'sp-3',
+      paperNumber: 3,
+      variant: 1,
+      session: 'oct_nov',
+      year: 2025,
+      stage: 'a2',
+      questions: [
+        { questionNumber: '3', chapterId: 'ch-p3-alg', marksObtained: 64, marksAvailable: 75 },
+      ],
+    })
+  })
+
+  it('blocks with an explicit error in authenticated edit mode when saved paper is unavailable on the route', async () => {
+    render(
+      <LogPaperModal
+        timeZone="UTC"
+        existingPaperId="auth-paper-offroute"
+        existingPaper={{
+          subjectId: 'subject-9709',
+          subjectPaperId: 'sp-2',
+          paperNumber: 2,
+          variant: 1,
+          session: 'may_jun',
+          year: 2025,
+          attemptedAt: '2026-11-27',
+          stage: 'as',
+        }}
+        onClose={vi.fn()}
+      />
+    )
+
+    expect(
+      await screen.findByText(/The saved paper for this attempt is unavailable for your current subject route\./i)
+    ).toBeTruthy()
+    const next = screen.getByRole('button', { name: 'Next → Add Questions' }) as HTMLButtonElement
+    expect(next.disabled).toBe(true)
+    expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('')
+    expect(updatePaper).not.toHaveBeenCalled()
+    expect(logPaper).not.toHaveBeenCalled()
+  })
+
+  it('keeps Next disabled and avoids No papers available across arbitrary enrollment, options, and questions resolution orders', async () => {
+    function createDeferred<T>() {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>(r => {
+        resolve = r
+      })
+      return { promise, resolve }
+    }
+
+    // Order A: questions finish BEFORE enrollment and paper options
+    const enrollDefA = createDeferred<{ data: unknown[] }>()
+    const selectionsDefA = createDeferred<{ data: unknown[] }>()
+    const questionsDefA = createDeferred<{ data: unknown[] }>()
+
+    queryResult.mockImplementation((table: string) => {
+      if (table === 'user_subjects') return enrollDefA.promise
+      if (table === 'subject_paper_selections') return selectionsDefA.promise
+      if (table === 'paper_question_attempts') return questionsDefA.promise
+      return Promise.resolve({ data: rows[table] ?? [] })
+    })
+
+    const viewA = render(
+      <LogPaperModal
+        timeZone="UTC"
+        existingPaperId="order-a"
+        existingPaper={{
+          subjectId: 'subject-9709',
+          subjectPaperId: 'sp-3',
+          paperNumber: 3,
+          variant: 1,
+          session: 'oct_nov',
+          year: 2025,
+          attemptedAt: '2026-11-27',
+          stage: 'a2',
+        }}
+        onClose={vi.fn()}
+      />
+    )
+
+    // Resolve questions first while enrollment & options remain pending
+    questionsDefA.resolve({
+      data: [{ question_number: '1', chapter_id: null, marks_obtained: 60, marks_available: 75 }],
+    })
+    await waitFor(() => {
+      expect(screen.queryByText('No papers available')).toBeNull()
+      expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('')
+      expect((screen.getByRole('button', { name: 'Next → Add Questions' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    // Resolve enrollment while selections remain pending
+    enrollDefA.resolve({
+      data: [
+        {
+          id: 'enrollment',
+          user_id: 'user',
+          subject_id: 'subject-9709',
+          current_stage: 'as',
+          study_route: 'staged',
+          subjects: { id: 'subject-9709', name: 'Mathematics', code: '9709' },
+        },
+      ],
+    })
+    await waitFor(() => {
+      expect(screen.queryByText('No papers available')).toBeNull()
+      expect((screen.getByRole('button', { name: 'Next → Add Questions' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    // Resolve selections -> P3 selected and Next enabled
+    selectionsDefA.resolve({ data: rows.subject_paper_selections })
+    await waitForStep1Ready()
+    expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('sp-3')
+    viewA.unmount()
+
+    // Order B: enrollment and paper options finish BEFORE questions
+    const enrollDefB = createDeferred<{ data: unknown[] }>()
+    const selectionsDefB = createDeferred<{ data: unknown[] }>()
+    const questionsDefB = createDeferred<{ data: unknown[] }>()
+
+    queryResult.mockImplementation((table: string) => {
+      if (table === 'user_subjects') return enrollDefB.promise
+      if (table === 'subject_paper_selections') return selectionsDefB.promise
+      if (table === 'paper_question_attempts') return questionsDefB.promise
+      return Promise.resolve({ data: rows[table] ?? [] })
+    })
+
+    render(
+      <LogPaperModal
+        timeZone="UTC"
+        existingPaperId="order-b"
+        existingPaper={{
+          subjectId: 'subject-9709',
+          subjectPaperId: 'sp-3',
+          paperNumber: 3,
+          variant: 1,
+          session: 'oct_nov',
+          year: 2025,
+          attemptedAt: '2026-11-27',
+          stage: 'a2',
+        }}
+        onClose={vi.fn()}
+      />
+    )
+
+    enrollDefB.resolve({
+      data: [
+        {
+          id: 'enrollment',
+          user_id: 'user',
+          subject_id: 'subject-9709',
+          current_stage: 'as',
+          study_route: 'staged',
+          subjects: { id: 'subject-9709', name: 'Mathematics', code: '9709' },
+        },
+      ],
+    })
+    selectionsDefB.resolve({ data: rows.subject_paper_selections })
+
+    await waitFor(() => {
+      expect((screen.getByLabelText('Paper') as HTMLSelectElement).value).toBe('sp-3')
+      expect((screen.getByRole('button', { name: 'Loading questions…' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    questionsDefB.resolve({
+      data: [{ question_number: '4', chapter_id: null, marks_obtained: 61, marks_available: 75 }],
+    })
+    const nextB = await waitForStep1Ready()
+    fireEvent.click(nextB)
+    expect((await screen.findByLabelText('Question 1 number') as HTMLInputElement).value).toBe('4')
+    expect((screen.getByLabelText('Question 1 marks obtained') as HTMLInputElement).value).toBe('61')
   })
 })
