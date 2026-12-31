@@ -962,7 +962,7 @@ function validateDemoFullPaperInput(
     input.variant !== undefined &&
     (!Number.isInteger(input.variant) || !DEMO_PAPER_VARIANTS.includes(input.variant as DemoPaperVariant))
   ) {
-    return { error: 'Paper variant must be 1, 2, or 3.' }
+    return { error: 'Paper variant must be an integer from 1 to 9.' }
   }
 
   const codeValidation = validateDemoPaperCode({

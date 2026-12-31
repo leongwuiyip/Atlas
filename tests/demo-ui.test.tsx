@@ -891,8 +891,8 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     // Changing Year, Session, and Variant updates Paper Code Preview immediately
     fireEvent.change(yearInput, { target: { value: '2023' } })
     fireEvent.click(within(dlg).getByRole('button', { name: 'May/Jun' }))
-    fireEvent.change(variantSel, { target: { value: '3' } })
-    expect(within(dlg).getByText('9709/13/May/Jun/23')).toBeTruthy()
+    fireEvent.change(variantSel, { target: { value: '5' } })
+    expect(within(dlg).getByText('9709/15/May/Jun/23')).toBeTruthy()
 
     // Switching subject to Physics (9702) filters out locked A2 papers (only P1, P2, P3 AS available)
     fireEvent.change(subjectSel, { target: { value: 'demo-subj-9702' } })
@@ -903,7 +903,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
         'demo-sp-9702-p3',
       ])
     })
-    expect(within(dlg).getByText('9702/13/May/Jun/23')).toBeTruthy()
+    expect(within(dlg).getByText('9702/15/May/Jun/23')).toBeTruthy()
 
     // Advance to Step 2 (Question Breakdown)
     fireEvent.click(nextBtn)
@@ -931,7 +931,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       () => {
         expect(screen.queryByRole('dialog')).toBeNull()
         expect(screen.getByRole('tab', { name: /^Full papers$/i })).toBeTruthy()
-        expect(screen.getByText('9702/13/M/J/23')).toBeTruthy()
+        expect(screen.getByText('9702/15/M/J/23')).toBeTruthy()
       },
       { timeout: 3000 }
     )
@@ -1286,6 +1286,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
 
     const nextBtn = within(editDialog).getByRole('button', { name: /Next → Add Questions/i }) as HTMLButtonElement
     await waitFor(() => expect(nextBtn.disabled).toBe(false))
+    fireEvent.change(within(editDialog).getByLabelText(/^Variant$/i), { target: { value: '9' } })
     fireEvent.click(nextBtn)
 
     const qNumInputs = await within(editDialog).findAllByLabelText(/Question \d+ number/i) as HTMLInputElement[]
@@ -1306,6 +1307,7 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
       if (alert) throw new Error(`Unexpected alert: ${alert.textContent}`)
       expect(within(editDialog).getByText(/Changes Saved!/i)).toBeTruthy()
     })
+    expect(loadDemoState().state.papers.find((p) => p.id === 'demo-paper-3')?.paper_code).toBe('9702/29/M/J/24')
     const updatedPaperQuestions = loadDemoState().state.paperQuestions.filter(
       (q) => q.paper_id === 'demo-paper-3'
     )

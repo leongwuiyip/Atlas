@@ -62,7 +62,7 @@ export function getDemoEligiblePapersForStage(
   })
 }
 
-export const DEMO_PAPER_VARIANTS = [1, 2, 3] as const
+export const DEMO_PAPER_VARIANTS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const
 export type DemoPaperVariant = (typeof DEMO_PAPER_VARIANTS)[number]
 
 export function buildDemoPaperCode(
@@ -119,7 +119,7 @@ export function validateDemoPaperCode(params: {
   if (!DEMO_PAPER_VARIANTS.includes(parsedVariant as DemoPaperVariant)) {
     return {
       ok: false,
-      error: `Paper variant (${variantDigit}) must be 1, 2, or 3.`,
+      error: `Paper variant (${variantDigit}) must be an integer from 1 to 9.`,
     }
   }
   if (params.variant !== undefined && parsedVariant !== params.variant) {
