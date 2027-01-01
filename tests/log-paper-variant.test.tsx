@@ -60,11 +60,14 @@ vi.mock('@/lib/supabase/client', () => ({ createClient: () => client }))
 vi.mock('@/lib/actions/papers', () => ({ logPaper, updatePaper }))
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-10T12:00:00.000Z'))
   queryResult.mockReset().mockImplementation(async table => ({ data: rows[table] ?? [] }))
   client.auth.getUser.mockReset().mockResolvedValue({ data: { user: { id: 'user' } } })
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   vi.clearAllMocks()
 })
@@ -823,5 +826,36 @@ describe('LogPaperModal variant selector', () => {
     fireEvent.click(nextB)
     expect((await screen.findByLabelText('Question 1 number') as HTMLInputElement).value).toBe('4')
     expect((screen.getByLabelText('Question 1 marks obtained') as HTMLInputElement).value).toBe('61')
+  })
+
+  it('handles year-boundary session availability deterministically on Jan 1 and Mar 1', async () => {
+    // Jan 1, 2027: no 2027 series exist yet -> blocks Next until an earlier year is selected
+    vi.setSystemTime(new Date('2027-01-01T12:00:00.000Z'))
+    const janView = render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
+
+    expect(await screen.findByText('No past papers exist for 2027 yet. Choose an earlier year.')).toBeTruthy()
+    const janNext = screen.getByRole('button', { name: 'Next → Add Questions' }) as HTMLButtonElement
+    expect(janNext.disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Feb/Mar' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'May/Jun' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Oct/Nov' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2026' } })
+    await waitFor(() => expect(janNext.disabled).toBe(false))
+    expect(screen.queryByText(/No past papers exist/)).toBeNull()
+    expect((screen.getByRole('button', { name: 'Feb/Mar' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'May/Jun' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'Oct/Nov' }) as HTMLButtonElement).disabled).toBe(false)
+    janView.unmount()
+
+    // Mar 1, 2027: Feb/Mar becomes available for 2027 while later series stay disabled
+    vi.setSystemTime(new Date('2027-03-01T12:00:00.000Z'))
+    render(<LogPaperModal timeZone="UTC" preferredSubjectId="subject-9709" onClose={vi.fn()} />)
+    const marNext = await waitForStep1Ready()
+    expect(marNext).toBeTruthy()
+    expect(screen.queryByText(/No past papers exist/)).toBeNull()
+    expect((screen.getByRole('button', { name: 'Feb/Mar' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'May/Jun' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Oct/Nov' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })

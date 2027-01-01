@@ -857,6 +857,9 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
   })
 
   it('uses shared 2-step LogPaperModal in demoMode, keeps paper/stage/code coherent, updates chapter analytics from question marks only, and never calls server actions', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T12:00:00.000Z'))
+    try {
     render(
       <DemoProvider initialSeedDate="2026-12-10">
         <DemoLogsView />
@@ -948,9 +951,15 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     await waitFor(() => {
       expect(screen.getByText(/24\/30 marks/)).toBeTruthy()
     })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('persists question numbers like 2(a) across creation, reload, and breakdown editing without inferring missing labels', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T12:00:00.000Z'))
+    try {
     const { unmount } = render(
       <DemoProvider initialSeedDate="2026-12-10">
         <DemoLogsView />
@@ -1035,9 +1044,15 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     expect(mockCreateBrowserClient).not.toHaveBeenCalled()
     expect(mockLogPaper).not.toHaveBeenCalled()
     expect(mockUpdatePaper).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('fails closed in LogPaperModal demoMode when adapter or callback is missing or fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T12:00:00.000Z'))
+    try {
     // 1. Missing demoCatalogue
     const { unmount } = render(
       <LogPaperModal timeZone="UTC" demoMode onClose={vi.fn()} onSubmitDemo={vi.fn()} />
@@ -1086,6 +1101,9 @@ describe('Recruiter Demo UI & Workflows (v1.3.6)', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/Simulated demo adapter failure/i)
     expect(mockLogPaper).not.toHaveBeenCalled()
     expect(mockCreateBrowserClient).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('fails closed in RouteSetupSheet, A2TransitionModal, SubjectManager, and ExamDatePicker demoMode without calling server actions', async () => {

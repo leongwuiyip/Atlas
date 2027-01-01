@@ -1,19 +1,32 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { resolveOAuthOrigin } from '@/lib/auth/oauth-origin'
 import { createClient } from '@/lib/supabase/server'
 
 /**
  * Initiate Google OAuth sign-in.
- * Redirects to Supabase's Google OAuth endpoint.
+ * Redirects to Supabase's Google OAuth endpoint using a validated callback origin.
  */
 export async function signInWithGoogle() {
+  const requestHeaders = await headers()
+  const resolvedOrigin = resolveOAuthOrigin({
+    headers: requestHeaders,
+    env: process.env,
+  })
+
+  if (!resolvedOrigin.ok) {
+    console.error('[auth/signInWithGoogle] Rejected OAuth callback origin:', resolvedOrigin.reason)
+    redirect('/login?error=oauth_failed')
+  }
+
   const supabase = await createClient()
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/api/auth/callback`,
+      redirectTo: `${resolvedOrigin.origin}/api/auth/callback`,
       queryParams: {
         access_type: 'offline',
         prompt: 'consent',

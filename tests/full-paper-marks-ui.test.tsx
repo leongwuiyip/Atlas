@@ -1,5 +1,5 @@
 import React from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { LogPaperModal } from '@/components/papers/log-paper-modal'
 
@@ -27,7 +27,16 @@ const { logPaper, updatePaper, client } = vi.hoisted(() => {
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => client }))
 vi.mock('@/lib/actions/papers', () => ({ logPaper, updatePaper }))
 
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-10T12:00:00.000Z'))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  cleanup()
+  vi.clearAllMocks()
+})
 
 const existingPaper = {
   subjectId: 'subject', subjectPaperId: 'paper', year: 2025,
